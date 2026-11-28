@@ -282,14 +282,32 @@ function buildPolygonMesh(perimeterPts, internalSupportPts, nx, ny, Lz) {
 // WORKER INIT
 // ---------------------------------------------------------------------------
 
+async function ensureNumpy() {
+    if (!pyodide) throw new Error("Pyodide not loaded.");
+    // Fast path: already importable
+    try {
+        const ok = await pyodide.runPythonAsync(
+            "import importlib.util; importlib.util.find_spec('numpy') is not None"
+        );
+        if (ok) {
+            await pyodide.runPythonAsync("import numpy");
+            return;
+        }
+    } catch (_) { /* fall through and load */ }
+    postMessage({ status: "log", message: "Loading NumPy into Wasm memory..." });
+    await pyodide.loadPackage("numpy");
+    // Hard verify — do not report ready/solve without a working import
+    const ver = await pyodide.runPythonAsync("import numpy; numpy.__version__");
+    postMessage({ status: "log", message: "NumPy ready (" + ver + ")" });
+}
+
 async function initEngine() {
     try {
         postMessage({ status: "log", message: "Initialising Pyodide WebAssembly runtime..." });
         pyodide = await loadPyodide({
             indexURL: "https://cdn.jsdelivr.net/pyodide/v0.25.0/full/"
         });
-        postMessage({ status: "log", message: "Loading NumPy into Wasm memory..." });
-        await pyodide.loadPackage("numpy");
+        await ensureNumpy();
         postMessage({ status: "log", message: "Mounting Python core files..." });
         pyodide.FS.mkdirTree("/home/pyodide/core");
         const files = ["domain_ff.py", "materials.py", "solvers_ff.py"];
@@ -306,10 +324,12 @@ async function initEngine() {
 import sys
 if '/home/pyodide' not in sys.path:
     sys.path.append('/home/pyodide')
+import numpy as np
 `);
         postMessage({ status: "ready" });
     } catch (err) {
         console.error("[worker_ff.js] Init failed:", err);
+        pyodide = null;
         postMessage({ status: "error", message: "Init failed: " + err.toString() });
     }
 }
@@ -327,6 +347,15 @@ self.onmessage = async function(e) {
     if (action === "solve" || action === "form_find") {
         if (!pyodide) {
             postMessage({ status: "error", message: "Engine not initialised." });
+            return;
+        }
+        try {
+            await ensureNumpy();
+        } catch (err) {
+            postMessage({
+                status: "error",
+                message: "NumPy unavailable in Wasm worker: " + err.toString()
+            });
             return;
         }
 
