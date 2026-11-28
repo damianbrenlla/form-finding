@@ -803,13 +803,6 @@
             </thead>
             <tbody id="support_table_body"></tbody>
         </table>
-        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin-top: 8px;">
-            <input type="checkbox" id="show_support_names" checked onchange="updateDomainVisuals()">
-            Show support names
-        </label>
-        <p style="font-size: 0.68rem; color: #888888; margin: 4px 0 0 0; line-height: 1.3;">
-            Toggle support IDs on the canvas.
-        </p>
     </div>
 
     <div id="internal_supports_container" class="control-group" style="display: none;">
@@ -878,6 +871,16 @@
             </thead>
             <tbody id="line_support_table_body"></tbody>
         </table>
+    </div>
+
+    <div id="support_names_toggle_row" class="control-group" style="margin-top: 4px;">
+        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin-top: 4px;">
+            <input type="checkbox" id="show_support_names" checked onchange="updateDomainVisuals()">
+            Show support names
+        </label>
+        <p style="font-size: 0.68rem; color: #888888; margin: 4px 0 0 0; line-height: 1.3;">
+            Toggle support IDs on the canvas.
+        </p>
     </div>
 
     <hr>
