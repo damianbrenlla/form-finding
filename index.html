@@ -3898,10 +3898,16 @@
                 new THREE.MeshStandardMaterial(matOptions)
             );
         } else {
-            matOptions.color = 0xdddddd;
+            // Match dbsw-topology-engine Monochrome Studio Grey (50%): 0x808080
+            matOptions.color = 0x808080;
+            matOptions.roughness = 0.18;
+            matOptions.metalness = 0.65;
             mesh = new THREE.Mesh(
                 surfaceGeo,
-                new THREE.MeshStandardMaterial(matOptions)
+                new THREE.MeshPhysicalMaterial(Object.assign({}, matOptions, {
+                    clearcoat: 0.8,
+                    clearcoatRoughness: 0.12
+                }))
             );
         }
 
