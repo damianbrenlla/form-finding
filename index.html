@@ -2156,6 +2156,7 @@
         } else {
             tWrap.classList.add('hidden-t');
         }
+        updateDomainVisuals();
     }
 
     function addCableRow(id, startType, startRef, startT, endType, endRef, endT, segs, prestress) {
@@ -2176,18 +2177,25 @@
 
         var tr = document.createElement('tr');
         tr.innerHTML =
-            '<td><input type="text" class="c-id" value="' + id + '"></td>' +
+            '<td><input type="text" class="c-id" value="' + id + '" oninput="updateDomainVisuals()"></td>' +
             '<td>' + _cableEndpointHTML('c-s', startType, startRef, startT) + '</td>' +
             '<td>' + _cableEndpointHTML('c-e', endType, endRef, endT) + '</td>' +
-            '<td><input type="number" class="c-seg" value="' + segs + '" min="1" step="1"></td>' +
+            '<td><input type="number" class="c-seg" value="' + segs + '" min="1" step="1" oninput="updateDomainVisuals()"></td>' +
             '<td><input type="number" class="c-pre" value="' + prestress + '" step="100"></td>' +
-            '<td><button class="btn-del" onclick="this.closest(\'tr\').remove()">×</button></td>';
+            '<td><button class="btn-del" onclick="this.closest(\'tr\').remove(); updateDomainVisuals();">×</button></td>';
         tbody.appendChild(tr);
+        // Wire endpoint controls to live grey preview
+        tr.querySelectorAll('select, input').forEach(function(el) {
+            el.addEventListener('change', function() { updateDomainVisuals(); });
+            el.addEventListener('input', function() { updateDomainVisuals(); });
+        });
+        updateDomainVisuals();
     }
 
     function clearCableRows() {
         var tbody = document.getElementById('cable_table_body');
         if (tbody) tbody.innerHTML = '';
+        updateDomainVisuals();
     }
 
     function ensureDefaultCableRow() {
@@ -2970,31 +2978,45 @@
         }
 
         if (matType === 'cables') {
-            var p1 = pointSups.length > 0
-                ? pointSups[0]
-                : { x: 0, y: 0, z: 0 };
-
-            var p2 = pointSups.length > 1
-                ? pointSups[1]
-                : { x: activeLx, y: 0, z: 0 };
-
-            var nx = parseInt(document.getElementById('nx').value) || 36;
-            var positions = [];
-
-            for (var i = 0; i < nx; i++) {
-                var t1 = i / nx;
-                var t2 = (i + 1) / nx;
-
-                var x1 = p1.x + t1 * (p2.x - p1.x);
-                var y1 = p1.y + t1 * (p2.y - p1.y);
-                var z1 = p1.z + t1 * (p2.z - p1.z);
-
-                var x2 = p1.x + t2 * (p2.x - p1.x);
-                var y2 = p1.y + t2 * (p2.y - p1.y);
-                var z2 = p1.z + t2 * (p2.z - p1.z);
-
-                positions.push(x1, z1, y1, x2, z2, y2);
+            // Pre-solve preview: faint grey chords for every defined cable
+            // (interconnections visible before form-finding). Cleared once results exist.
+            var cables = getCableArrayData();
+            if (!cables.length) {
+                ensureDefaultCableRow();
+                cables = getCableArrayData();
             }
+            var byId = {};
+            cables.forEach(function(c) { byId[c.id] = c; });
+
+            var positions = [];
+            cables.forEach(function(c) {
+                var a = _endpointXYZ(c.start, byId, pointSups);
+                var b = _endpointXYZ(c.end, byId, pointSups);
+                if (!a || !b) return;
+                var segs = Math.max(parseInt(c.segments, 10) || 8, 1);
+                for (var i = 0; i < segs; i++) {
+                    var t1 = i / segs;
+                    var t2 = (i + 1) / segs;
+                    positions.push(
+                        a.x + t1 * (b.x - a.x),
+                        a.z + t1 * (b.z - a.z),
+                        a.y + t1 * (b.y - a.y),
+                        a.x + t2 * (b.x - a.x),
+                        a.z + t2 * (b.z - a.z),
+                        a.y + t2 * (b.y - a.y)
+                    );
+                }
+            });
+
+            if (!positions.length && pointSups.length >= 2) {
+                // Fallback single span between first two supports
+                positions.push(
+                    pointSups[0].x, pointSups[0].z, pointSups[0].y,
+                    pointSups[1].x, pointSups[1].z, pointSups[1].y
+                );
+            }
+
+            if (!positions.length) return;
 
             var geo = new THREE.BufferGeometry();
             geo.setAttribute(
@@ -3005,8 +3027,10 @@
             mesh = new THREE.LineSegments(
                 geo,
                 new THREE.LineBasicMaterial({
-                    color: 0x000000,
-                    linewidth: 2
+                    color: 0xbbbbbb,
+                    transparent: true,
+                    opacity: 0.75,
+                    depthTest: true
                 })
             );
 
@@ -4357,4 +4381,3 @@
 
 </body>
 </html>
-
