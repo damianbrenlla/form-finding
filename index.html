@@ -1007,6 +1007,16 @@
         </div>
     </div>
 
+    <div class="control-group" style="margin-top: 8px;">
+        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <input type="checkbox" id="show_reaction_labels" checked onchange="setReactionLabelsVisible(this.checked)">
+            Show reaction values (kN)
+        </label>
+        <p style="font-size: 0.68rem; color: #888888; margin: 4px 0 0 0; line-height: 1.3;">
+            Toggle the numeric reaction labels next to the green reaction arrows. Arrows stay visible either way.
+        </p>
+    </div>
+
     <div id="cut_planes_container">
         <hr>
         <div class="section-header">Interactive 3D Section Cut-Planes</div>
@@ -1471,7 +1481,17 @@
 
         var sprite = new THREE.Sprite(spriteMat);
         sprite.scale.set(1200, 150, 1);
+        sprite.userData.isReactionLabel = false;
         return sprite;
+    }
+
+    function setReactionLabelsVisible(visible) {
+        if (!reactionGroup) return;
+        reactionGroup.children.forEach(function(child) {
+            if (child.userData && child.userData.isReactionLabel) {
+                child.visible = !!visible;
+            }
+        });
     }
 
     var STOCK_RECT_SUPPORTS = [
@@ -2868,16 +2888,20 @@
                         `Line Reaction: ${mag.toFixed(1)} kN`,
                         '#00aa55'
                     );
-
-                    sprite.scale.multiplyScalar(1.5);
+                    sprite.userData.isReactionLabel = true;
+                    sprite.scale.multiplyScalar(1.15);
+                    // Place label near the arrow tip (slightly beyond head), not far out
+                    var labelOffset = Math.min(arrowLen * 0.12, 80);
                     sprite.position.copy(midPos).add(
-                        dir.clone().multiplyScalar(arrowLen + 100)
+                        dir.clone().multiplyScalar(arrowLen + labelOffset)
                     );
 
                     reactionGroup.add(sprite);
                 }
             });
 
+            var labelsOn = document.getElementById('show_reaction_labels');
+            setReactionLabelsVisible(!labelsOn || labelsOn.checked);
             return;
         }
 
@@ -2908,15 +2932,20 @@
                     `${(r.R_total_kN || mag).toFixed(1)} kN`,
                     '#00aa55'
                 );
-
-                sprite.scale.multiplyScalar(1.5);
+                sprite.userData.isReactionLabel = true;
+                sprite.scale.multiplyScalar(1.15);
+                // Place label just beyond the arrow tip so it reads with the vector
+                var labelOffset = Math.min(arrowLen * 0.12, 80);
                 sprite.position.copy(origin).add(
-                    dir.clone().multiplyScalar(arrowLen + 150)
+                    dir.clone().multiplyScalar(arrowLen + labelOffset)
                 );
 
                 reactionGroup.add(sprite);
             }
         });
+
+        var labelsOn = document.getElementById('show_reaction_labels');
+        setReactionLabelsVisible(!labelsOn || labelsOn.checked);
     }
 
     function renderCableSagIndicator() {
