@@ -349,6 +349,7 @@
             font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
             min-width: 0;
         }
+        .data-table .isp-id,
         .data-table .sp-id {
             font-weight: 700;
             font-size: 0.70rem;
@@ -833,7 +834,7 @@
         </div>
         <table class="data-table">
             <thead>
-                <tr><th>X</th><th>Y</th><th>Z</th><th>DOFs</th><th></th></tr>
+                <tr><th>ID</th><th>X</th><th>Y</th><th>Z</th><th>DOFs</th><th></th></tr>
             </thead>
             <tbody id="internal_support_table_body"></tbody>
         </table>
@@ -2548,6 +2549,9 @@
         if (tbody && tbody.id === 'support_table_body') {
             renumberSupportIds();
         }
+        if (tbody && tbody.id === 'internal_support_table_body') {
+            renumberInternalSupportIds();
+        }
         updateDomainVisuals();
     }
 
@@ -2575,6 +2579,7 @@
         var tr = document.createElement('tr');
 
         tr.innerHTML =
+            '<td class="isp-id">I?</td>' +
             '<td><input type="number" class="isp-x" value="' + x +
             '" oninput="updateDomainVisuals()"></td>' +
             '<td><input type="number" class="isp-y" value="' + y +
@@ -2583,10 +2588,18 @@
             '" oninput="updateDomainVisuals()"></td>' +
             '<td><input type="text" class="isp-dofs" value="' + dofs +
             '" oninput="updateDomainVisuals()"></td>' +
-            '<td><button class="btn-del" onclick="deleteRow(this)">×</button></td>';
+            '<td><button class="btn-del" onclick="deleteRow(this); renumberInternalSupportIds();">×</button></td>';
 
         document.getElementById('internal_support_table_body').appendChild(tr);
+        renumberInternalSupportIds();
         updateDomainVisuals();
+    }
+
+    function renumberInternalSupportIds() {
+        document.querySelectorAll('#internal_support_table_body tr').forEach(function(tr, i) {
+            var cell = tr.querySelector('.isp-id');
+            if (cell) cell.textContent = 'I' + i;
+        });
     }
 
     function clearAllInternalSupports() {
@@ -2599,8 +2612,10 @@
 
         document.querySelectorAll(
             '#internal_support_table_body tr'
-        ).forEach(function(r) {
+        ).forEach(function(r, i) {
+            var idCell = r.querySelector('.isp-id');
             supports.push({
+                id: idCell ? idCell.textContent.trim() : ('I' + i),
                 x: parseFloat(r.querySelector('.isp-x').value) || 0,
                 y: parseFloat(r.querySelector('.isp-y').value) || 0,
                 z: parseFloat(r.querySelector('.isp-z').value) || 0,
@@ -2964,8 +2979,8 @@
                 supportGizmos.push(ptMesh);
 
                 if (showSupportNames) {
-                    var iid = 'I' + ii;
-                    var ilbl = makeSupportIdSprite(iid);
+                    var iid = ps.id || ('I' + ii);
+                    var ilbl = makeSupportIdSprite(String(iid));
                     ilbl.position.set(ps.x, ps.z + 120, ps.y);
                     scene.add(ilbl);
                     supportGizmos.push(ilbl);
@@ -2987,7 +3002,7 @@
 
             var lineGeo = new THREE.BufferGeometry().setFromPoints(pts2D);
             var lineMat = new THREE.LineBasicMaterial({
-                color: 0x00aa55,
+                color: 0x888888,
                 linewidth: 2
             });
 
