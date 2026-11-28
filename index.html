@@ -1586,6 +1586,31 @@
         return sprite;
     }
 
+    // Support IDs (S0, S1…): same type size as reaction labels, black, tight bounds
+    function makeSupportIdSprite(message) {
+        var canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 128;
+        var ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, 256, 128);
+        ctx.fillStyle = '#000000';
+        ctx.font = 'bold 42px "Helvetica Neue", Helvetica, Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(message), 128, 64);
+
+        var texture = new THREE.CanvasTexture(canvas);
+        var spriteMat = new THREE.SpriteMaterial({
+            map: texture,
+            transparent: true,
+            depthTest: false
+        });
+        var sprite = new THREE.Sprite(spriteMat);
+        // Match reaction label glyph height (150); narrower width for short IDs
+        sprite.scale.set(300, 150, 1);
+        return sprite;
+    }
+
     function setReactionVectorsVisible(visible) {
         if (!reactionGroup) return;
         reactionGroup.visible = !!visible;
@@ -2912,9 +2937,8 @@
             supportGizmos.push(ptMesh);
 
             var sid = ps.id || ('S' + si);
-            var lbl = makeTextSprite(String(sid), '#000000');
-            lbl.scale.multiplyScalar(0.55);
-            lbl.position.set(ps.x, ps.z + 80, ps.y);
+            var lbl = makeSupportIdSprite(String(sid));
+            lbl.position.set(ps.x, ps.z + 120, ps.y);
             scene.add(lbl);
             supportGizmos.push(lbl);
         });
@@ -2927,9 +2951,8 @@
                 supportGizmos.push(ptMesh);
 
                 var iid = 'I' + ii;
-                var ilbl = makeTextSprite(iid, '#000000');
-                ilbl.scale.multiplyScalar(0.55);
-                ilbl.position.set(ps.x, ps.z + 80, ps.y);
+                var ilbl = makeSupportIdSprite(iid);
+                ilbl.position.set(ps.x, ps.z + 120, ps.y);
                 scene.add(ilbl);
                 supportGizmos.push(ilbl);
             });
