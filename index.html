@@ -349,6 +349,44 @@
             font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
             min-width: 0;
         }
+        .data-table .sp-id {
+            font-weight: 700;
+            font-size: 0.70rem;
+            color: #000;
+            text-align: center;
+            white-space: nowrap;
+            padding: 4px 2px;
+        }
+        .cable-net-table {
+            table-layout: fixed;
+            font-size: 0.68rem;
+        }
+        .cable-net-table th,
+        .cable-net-table td {
+            padding: 2px;
+            vertical-align: middle;
+        }
+        .cable-net-table input,
+        .cable-net-table select {
+            font-size: 0.68rem;
+            padding: 2px;
+            min-width: 0;
+            max-width: 100%;
+            box-sizing: border-box;
+        }
+        .cable-net-table .c-endpoint {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 2px;
+            align-items: center;
+        }
+        .cable-net-table .c-endpoint select { width: 34px; flex: 0 0 auto; }
+        .cable-net-table .c-endpoint .c-ref { width: 36px; flex: 1 1 auto; }
+        .cable-net-table .c-endpoint .c-t {
+            width: 40px;
+            flex: 0 0 auto;
+        }
+        .cable-net-table .c-endpoint .c-t.hidden-t { display: none; }
 
         .btn-del {
             background: #ffffff;
@@ -737,7 +775,7 @@
         </div>
         <table class="data-table">
             <thead>
-                <tr><th>X</th><th>Y</th><th>Z</th><th>DOFs</th><th></th></tr>
+                <tr><th>ID</th><th>X</th><th>Y</th><th>Z</th><th>DOFs</th><th></th></tr>
             </thead>
             <tbody id="support_table_body"></tbody>
         </table>
@@ -837,16 +875,12 @@
                 <button class="btn-secondary-danger" style="padding: 2px 6px; font-size: 0.68rem;" onclick="clearCableRows()">Clear Cables</button>
             </div>
         </div>
-        <table class="data-table">
+        <table class="data-table cable-net-table">
             <thead>
                 <tr>
                     <th>ID</th>
                     <th>Start</th>
-                    <th>S#/C#</th>
-                    <th>t</th>
                     <th>End</th>
-                    <th>S#/C#</th>
-                    <th>t</th>
                     <th>Segs</th>
                     <th>P (N)</th>
                     <th></th>
@@ -855,7 +889,7 @@
             <tbody id="cable_table_body"></tbody>
         </table>
         <p style="font-size: 0.65rem; color: #888888; margin: 4px 0 0 0; line-height: 1.3;">
-            Start/End type: <b>S</b> = support index, <b>C</b> = on cable id. For type S, t is ignored. Host cables must not depend on cables that attach to them.
+            <b>S</b> = support ID (S0, S1…). <b>C</b> = attachment on another cable; <b>t</b> (0–1) appears only for C. Host cables must not depend on cables that attach to them.
         </p>
     </div>
 
@@ -2064,6 +2098,33 @@
         return null;
     }
 
+    function _cableEndpointHTML(prefix, typeLetter, refVal, tVal) {
+        var isC = typeLetter === 'C';
+        return (
+            '<div class="c-endpoint">' +
+            '<select class="' + prefix + '-type" onchange="syncCableEndpointT(this)">' +
+            '<option value="S"' + (typeLetter === 'S' ? ' selected' : '') + '>S</option>' +
+            '<option value="C"' + (isC ? ' selected' : '') + '>C</option>' +
+            '</select>' +
+            '<input type="text" class="' + prefix + '-ref c-ref" value="' + refVal + '" title="Support index (0,1,…) or cable id (C1)">' +
+            '<input type="number" class="' + prefix + '-t c-t' + (isC ? '' : ' hidden-t') +
+            '" value="' + tVal + '" min="0" max="1" step="0.05" title="Position along host cable (0–1)">' +
+            '</div>'
+        );
+    }
+
+    function syncCableEndpointT(selectEl) {
+        var wrap = selectEl.closest('.c-endpoint');
+        if (!wrap) return;
+        var tInput = wrap.querySelector('.c-t');
+        if (!tInput) return;
+        if (selectEl.value === 'C') {
+            tInput.classList.remove('hidden-t');
+        } else {
+            tInput.classList.add('hidden-t');
+        }
+    }
+
     function addCableRow(id, startType, startRef, startT, endType, endRef, endT, segs, prestress) {
         var tbody = document.getElementById('cable_table_body');
         if (!tbody) return;
@@ -2082,17 +2143,11 @@
 
         var tr = document.createElement('tr');
         tr.innerHTML =
-            '<td><input type="text" class="c-id" value="' + id + '" style="width:42px;"></td>' +
-            '<td><select class="c-st"><option value="S"' + (startType === 'S' ? ' selected' : '') + '>S</option>' +
-            '<option value="C"' + (startType === 'C' ? ' selected' : '') + '>C</option></select></td>' +
-            '<td><input type="text" class="c-sr" value="' + startRef + '" style="width:36px;"></td>' +
-            '<td><input type="number" class="c-stt" value="' + startT + '" min="0" max="1" step="0.05" style="width:48px;"></td>' +
-            '<td><select class="c-et"><option value="S"' + (endType === 'S' ? ' selected' : '') + '>S</option>' +
-            '<option value="C"' + (endType === 'C' ? ' selected' : '') + '>C</option></select></td>' +
-            '<td><input type="text" class="c-er" value="' + endRef + '" style="width:36px;"></td>' +
-            '<td><input type="number" class="c-ett" value="' + endT + '" min="0" max="1" step="0.05" style="width:48px;"></td>' +
-            '<td><input type="number" class="c-seg" value="' + segs + '" min="1" step="1" style="width:42px;"></td>' +
-            '<td><input type="number" class="c-pre" value="' + prestress + '" step="100" style="width:64px;"></td>' +
+            '<td><input type="text" class="c-id" value="' + id + '"></td>' +
+            '<td>' + _cableEndpointHTML('c-s', startType, startRef, startT) + '</td>' +
+            '<td>' + _cableEndpointHTML('c-e', endType, endRef, endT) + '</td>' +
+            '<td><input type="number" class="c-seg" value="' + segs + '" min="1" step="1"></td>' +
+            '<td><input type="number" class="c-pre" value="' + prestress + '" step="100"></td>' +
             '<td><button class="btn-del" onclick="this.closest(\'tr\').remove()">×</button></td>';
         tbody.appendChild(tr);
     }
@@ -2116,27 +2171,32 @@
         var cables = [];
         rows.forEach(function(tr) {
             var id = (tr.querySelector('.c-id').value || '').trim() || ('C' + (cables.length + 1));
-            var st = tr.querySelector('.c-st').value;
-            var et = tr.querySelector('.c-et').value;
-            var sr = tr.querySelector('.c-sr').value;
-            var er = tr.querySelector('.c-er').value;
-            var stt = parseFloat(tr.querySelector('.c-stt').value);
-            var ett = parseFloat(tr.querySelector('.c-ett').value);
+            var st = tr.querySelector('.c-s-type').value;
+            var et = tr.querySelector('.c-e-type').value;
+            var sr = tr.querySelector('.c-s-ref').value;
+            var er = tr.querySelector('.c-e-ref').value;
+            var stt = parseFloat(tr.querySelector('.c-s-t').value);
+            var ett = parseFloat(tr.querySelector('.c-e-t').value);
             var segs = parseInt(tr.querySelector('.c-seg').value, 10) || 12;
             var pre = parseFloat(tr.querySelector('.c-pre').value);
             if (isNaN(pre)) pre = parseFloat(document.getElementById('prestress').value) || 5000;
 
             function makeRef(typeLetter, refVal, tVal) {
                 if (typeLetter === 'C') {
+                    var cid = String(refVal).trim();
+                    if (/^\d+$/.test(cid)) cid = 'C' + cid;
                     return {
                         type: 'on_cable',
-                        cable_id: String(refVal).trim(),
+                        cable_id: cid,
                         t: isNaN(tVal) ? 0.5 : Math.max(0, Math.min(1, tVal))
                     };
                 }
+                // Support ref: accept "0", "S0", "s0"
+                var idx = parseInt(String(refVal).replace(/^[Ss]/, ''), 10);
+                if (isNaN(idx)) idx = 0;
                 return {
                     type: 'support',
-                    index: parseInt(refVal, 10) || 0
+                    index: idx
                 };
             }
 
@@ -2256,6 +2316,7 @@
         var tr = document.createElement('tr');
 
         tr.innerHTML =
+            '<td class="sp-id">S?</td>' +
             '<td><input type="number" class="sp-x" value="' + x +
             '" oninput="updateDomainVisuals()"></td>' +
             '<td><input type="number" class="sp-y" value="' + y +
@@ -2264,10 +2325,18 @@
             '" oninput="updateDomainVisuals()"></td>' +
             '<td><input type="text" class="sp-dofs" value="' + dofs +
             '" oninput="updateDomainVisuals()"></td>' +
-            '<td><button class="btn-del" onclick="deleteRow(this)">×</button></td>';
+            '<td><button class="btn-del" onclick="deleteRow(this); renumberSupportIds();">×</button></td>';
 
         document.getElementById('support_table_body').appendChild(tr);
+        renumberSupportIds();
         updateDomainVisuals();
+    }
+
+    function renumberSupportIds() {
+        document.querySelectorAll('#support_table_body tr').forEach(function(tr, i) {
+            var cell = tr.querySelector('.sp-id');
+            if (cell) cell.textContent = 'S' + i;
+        });
     }
 
     function addLineSupportRow(x1, y1, z1, x2, y2, z2, dofs) {
@@ -2356,7 +2425,12 @@
     }
 
     function deleteRow(btn) {
-        btn.parentNode.parentNode.remove();
+        var tr = btn.parentNode.parentNode;
+        var tbody = tr.parentNode;
+        tr.remove();
+        if (tbody && tbody.id === 'support_table_body') {
+            renumberSupportIds();
+        }
         updateDomainVisuals();
     }
 
@@ -2513,8 +2587,10 @@
     function getPointSupportArrayData() {
         var supports = [];
 
-        document.querySelectorAll('#support_table_body tr').forEach(function(r) {
+        document.querySelectorAll('#support_table_body tr').forEach(function(r, i) {
+            var idCell = r.querySelector('.sp-id');
             supports.push({
+                id: idCell ? idCell.textContent.trim() : ('S' + i),
                 x: parseFloat(r.querySelector('.sp-x').value) || 0,
                 y: parseFloat(r.querySelector('.sp-y').value) || 0,
                 z: parseFloat(r.querySelector('.sp-z').value) || 0,
