@@ -815,8 +815,48 @@
     <div class="section-header">Loading &amp; Prestress Definition</div>
 
     <div id="prestress_container" class="control-group" style="display: none;">
-        <label>Initial Cable Prestress Force (N)</label>
+        <label>Default Cable Prestress Force (N)</label>
         <input type="number" id="prestress" value="5000">
+        <p style="font-size: 0.68rem; color: #888888; margin: 4px 0 0 0; line-height: 1.3;">
+            Used as the default prestress when adding a new cable row. Each cable can override this in the table below.
+        </p>
+    </div>
+
+    <div id="cable_network_card" class="span-builder-card" style="display: none;">
+        <label style="font-weight: 700; color: #000000; margin: 0;">
+            Cable Network Definition
+        </label>
+        <p style="font-size: 0.68rem; color: #666666; margin: 0; line-height: 1.3;">
+            Define one or more cables. Endpoints attach to a support index (S0, S1, … from the support table)
+            or to a point on another cable (e.g. C1 at t = 0.5). Shared attachments create an interconnected net.
+        </p>
+        <div class="load-header-row" style="margin-top: 6px;">
+            <label style="margin: 0; font-size: 0.72rem;">Cables</label>
+            <div class="btn-group">
+                <button class="btn-secondary" style="padding: 2px 6px; font-size: 0.68rem;" onclick="addCableRow()">+ Add Cable</button>
+                <button class="btn-secondary-danger" style="padding: 2px 6px; font-size: 0.68rem;" onclick="clearCableRows()">Clear Cables</button>
+            </div>
+        </div>
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Start</th>
+                    <th>S#/C#</th>
+                    <th>t</th>
+                    <th>End</th>
+                    <th>S#/C#</th>
+                    <th>t</th>
+                    <th>Segs</th>
+                    <th>P (N)</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody id="cable_table_body"></tbody>
+        </table>
+        <p style="font-size: 0.65rem; color: #888888; margin: 4px 0 0 0; line-height: 1.3;">
+            Start/End type: <b>S</b> = support index, <b>C</b> = on cable id. For type S, t is ignored. Host cables must not depend on cables that attach to them.
+        </p>
     </div>
 
     <div id="membrane_prestress_card" class="span-builder-card">
@@ -855,10 +895,14 @@
             Cable Span Point Load Generator
         </label>
         <p style="font-size: 0.68rem; color: #666666; margin: 0; line-height: 1.3;">
-            Position loads along the cable length from Start (0.0) to End (1.0).
+            Position loads along a chosen cable from Start (0.0) to End (1.0).
             Forces in global X, Y, Z (kN).
         </p>
         <div class="span-builder-fields">
+            <div class="control-subgroup">
+                <label>Cable ID</label>
+                <input type="text" id="cable_load_id" value="C1" style="height: 28px; padding: 4px 6px;">
+            </div>
             <div class="control-subgroup">
                 <label>Position Ratio (0.0 - 1.0)</label>
                 <input
@@ -1303,12 +1347,7 @@
             );
             validateRows('loads', ['x', 'y', 'z', 'Fx', 'Fy', 'Fz'], false);
 
-            if (
-                state.fields.mat_type === 'cables' &&
-                state.point_supports.length > 2
-            ) {
-                throw new Error('Cable models support at most two boundary nodes.');
-            }
+            // Multi-cable networks allow more than two supports.
 
             function restoreField(id) {
                 if (!Object.prototype.hasOwnProperty.call(state.fields, id)) {
@@ -1689,8 +1728,11 @@
             cableSpanBuilder.style.display = 'flex';
             membranePrestressCard.style.display = 'none';
             prestressContainer.style.display = 'flex';
-            meshLabel.innerText = "Cable Segments (nx)";
+            var cableNetCard = document.getElementById('cable_network_card');
+            if (cableNetCard) cableNetCard.style.display = 'flex';
+            meshLabel.innerText = "Default Segments (nx)";
             nyContainer.style.display = 'none';
+            ensureDefaultCableRow();
 
             if (domainModeContainer) domainModeContainer.style.display = 'none';
 
@@ -1727,6 +1769,8 @@
             cableSpanBuilder.style.display = 'none';
             membranePrestressCard.style.display = 'flex';
             prestressContainer.style.display = 'none';
+            var cableNetCardM = document.getElementById('cable_network_card');
+            if (cableNetCardM) cableNetCardM.style.display = 'none';
             meshLabel.innerText = "FE Mesh Divisions nx, ny";
             nyContainer.style.display = 'block';
 
@@ -1993,6 +2037,120 @@
         tooltip.style.display = 'none';
     }
 
+    function _endpointXYZ(ref, cablesById, supports) {
+        var rtype = (ref.type || 'support').toLowerCase();
+        if (rtype === 'support') {
+            var si = parseInt(ref.index, 10) || 0;
+            if (si < 0 || si >= supports.length) return null;
+            return {
+                x: supports[si].x,
+                y: supports[si].y,
+                z: supports[si].z
+            };
+        }
+        if (rtype === 'on_cable') {
+            var parent = cablesById[String(ref.cable_id || '')];
+            if (!parent) return null;
+            var t = Math.max(0, Math.min(1, parseFloat(ref.t) || 0.5));
+            var a = _endpointXYZ(parent.start, cablesById, supports);
+            var b = _endpointXYZ(parent.end, cablesById, supports);
+            if (!a || !b) return null;
+            return {
+                x: a.x + t * (b.x - a.x),
+                y: a.y + t * (b.y - a.y),
+                z: a.z + t * (b.z - a.z)
+            };
+        }
+        return null;
+    }
+
+    function addCableRow(id, startType, startRef, startT, endType, endRef, endT, segs, prestress) {
+        var tbody = document.getElementById('cable_table_body');
+        if (!tbody) return;
+        var n = tbody.querySelectorAll('tr').length + 1;
+        var defPre = parseFloat(document.getElementById('prestress').value) || 5000;
+        var defSeg = parseInt(document.getElementById('nx').value, 10) || 12;
+        id = id || ('C' + n);
+        startType = startType || 'S';
+        endType = endType || 'S';
+        startRef = (startRef === undefined || startRef === null) ? 0 : startRef;
+        endRef = (endRef === undefined || endRef === null) ? 1 : endRef;
+        startT = (startT === undefined || startT === null) ? 0.5 : startT;
+        endT = (endT === undefined || endT === null) ? 0.5 : endT;
+        segs = segs || defSeg;
+        prestress = (prestress === undefined || prestress === null) ? defPre : prestress;
+
+        var tr = document.createElement('tr');
+        tr.innerHTML =
+            '<td><input type="text" class="c-id" value="' + id + '" style="width:42px;"></td>' +
+            '<td><select class="c-st"><option value="S"' + (startType === 'S' ? ' selected' : '') + '>S</option>' +
+            '<option value="C"' + (startType === 'C' ? ' selected' : '') + '>C</option></select></td>' +
+            '<td><input type="text" class="c-sr" value="' + startRef + '" style="width:36px;"></td>' +
+            '<td><input type="number" class="c-stt" value="' + startT + '" min="0" max="1" step="0.05" style="width:48px;"></td>' +
+            '<td><select class="c-et"><option value="S"' + (endType === 'S' ? ' selected' : '') + '>S</option>' +
+            '<option value="C"' + (endType === 'C' ? ' selected' : '') + '>C</option></select></td>' +
+            '<td><input type="text" class="c-er" value="' + endRef + '" style="width:36px;"></td>' +
+            '<td><input type="number" class="c-ett" value="' + endT + '" min="0" max="1" step="0.05" style="width:48px;"></td>' +
+            '<td><input type="number" class="c-seg" value="' + segs + '" min="1" step="1" style="width:42px;"></td>' +
+            '<td><input type="number" class="c-pre" value="' + prestress + '" step="100" style="width:64px;"></td>' +
+            '<td><button class="btn-del" onclick="this.closest(\'tr\').remove()">×</button></td>';
+        tbody.appendChild(tr);
+    }
+
+    function clearCableRows() {
+        var tbody = document.getElementById('cable_table_body');
+        if (tbody) tbody.innerHTML = '';
+    }
+
+    function ensureDefaultCableRow() {
+        var tbody = document.getElementById('cable_table_body');
+        if (!tbody) return;
+        if (tbody.querySelectorAll('tr').length > 0) return;
+        var sups = getPointSupportArrayData();
+        var endIdx = Math.max(0, Math.min(1, sups.length - 1));
+        addCableRow('C1', 'S', 0, 0.5, 'S', endIdx, 0.5);
+    }
+
+    function getCableArrayData() {
+        var rows = document.querySelectorAll('#cable_table_body tr');
+        var cables = [];
+        rows.forEach(function(tr) {
+            var id = (tr.querySelector('.c-id').value || '').trim() || ('C' + (cables.length + 1));
+            var st = tr.querySelector('.c-st').value;
+            var et = tr.querySelector('.c-et').value;
+            var sr = tr.querySelector('.c-sr').value;
+            var er = tr.querySelector('.c-er').value;
+            var stt = parseFloat(tr.querySelector('.c-stt').value);
+            var ett = parseFloat(tr.querySelector('.c-ett').value);
+            var segs = parseInt(tr.querySelector('.c-seg').value, 10) || 12;
+            var pre = parseFloat(tr.querySelector('.c-pre').value);
+            if (isNaN(pre)) pre = parseFloat(document.getElementById('prestress').value) || 5000;
+
+            function makeRef(typeLetter, refVal, tVal) {
+                if (typeLetter === 'C') {
+                    return {
+                        type: 'on_cable',
+                        cable_id: String(refVal).trim(),
+                        t: isNaN(tVal) ? 0.5 : Math.max(0, Math.min(1, tVal))
+                    };
+                }
+                return {
+                    type: 'support',
+                    index: parseInt(refVal, 10) || 0
+                };
+            }
+
+            cables.push({
+                id: id,
+                start: makeRef(st, sr, stt),
+                end: makeRef(et, er, ett),
+                segments: segs,
+                prestress_N: pre
+            });
+        });
+        return cables;
+    }
+
     function addCableSpanLoad() {
         var ratio =
             parseFloat(document.getElementById('cable_load_ratio').value) ||
@@ -2001,6 +2159,7 @@
         var fx = parseFloat(document.getElementById('cable_load_fx').value);
         var fy = parseFloat(document.getElementById('cable_load_fy').value);
         var fz = parseFloat(document.getElementById('cable_load_fz').value);
+        var cableId = (document.getElementById('cable_load_id').value || 'C1').trim();
 
         if (isNaN(fx)) fx = 0.0;
         if (isNaN(fy)) fy = 0.0;
@@ -2008,27 +2167,36 @@
 
         ratio = Math.max(0.0, Math.min(1.0, ratio));
 
-        var pointSups = getPointSupportArrayData();
-
-        if (pointSups.length < 2) {
-            showAppModal(
-                "Cable Load Error",
-                "Two support nodes are required before adding a span load."
-            );
-            return;
+        var supports = getPointSupportArrayData();
+        var cables = getCableArrayData();
+        if (!cables.length) {
+            ensureDefaultCableRow();
+            cables = getCableArrayData();
         }
 
-        var pA = pointSups[0];
-        var pB = pointSups[1];
-        var orderByX = Math.abs(pB.x - pA.x) > Math.abs(pB.y - pA.y);
-        var p1, p2;
+        var cablesById = {};
+        cables.forEach(function(c) { cablesById[c.id] = c; });
+        var cable = cablesById[cableId];
+        if (!cable) {
+            // fallback: first cable or legacy two-support span
+            cable = cables[0];
+        }
 
-        if (orderByX) {
-            p1 = pA.x <= pB.x ? pA : pB;
-            p2 = pA.x <= pB.x ? pB : pA;
-        } else {
-            p1 = pA.y <= pB.y ? pA : pB;
-            p2 = pA.y <= pB.y ? pB : pA;
+        var p1 = null, p2 = null;
+        if (cable) {
+            p1 = _endpointXYZ(cable.start, cablesById, supports);
+            p2 = _endpointXYZ(cable.end, cablesById, supports);
+        }
+        if (!p1 || !p2) {
+            if (supports.length < 2) {
+                showAppModal(
+                    "Cable Load Error",
+                    "Define cable endpoints (supports or cable attachments) before adding a span load."
+                );
+                return;
+            }
+            p1 = supports[0];
+            p2 = supports[1];
         }
 
         var targetX = Math.round(p1.x + ratio * (p2.x - p1.x));
@@ -2077,13 +2245,8 @@
         var currentCount =
             document.querySelectorAll('#support_table_body tr').length;
 
-        if (matType === 'cables' && currentCount >= 2) {
-            showAppModal(
-                "Boundary Constraint Limit",
-                "Cable structures are restricted to a maximum of 2 boundary supports."
-            );
-            return;
-        }
+        // Multi-cable networks may use any number of supports.
+        // (Legacy single-cable mode still works with two end supports.)
 
         x = x === undefined ? 0 : x;
         y = y === undefined ? 0 : y;
@@ -3188,9 +3351,15 @@
             point_supports: getPointSupportArrayData(),
             line_supports: getLineSupportArrayData(),
             loads: getLoadArrayData(),
+            cables: matType === 'cables' ? getCableArrayData() : [],
             include_self_weight:
                 document.getElementById('self_weight_toggle').checked
         };
+
+        if (matType === 'cables' && (!payload.cables || payload.cables.length === 0)) {
+            ensureDefaultCableRow();
+            payload.cables = getCableArrayData();
+        }
 
         var domainMode = document.getElementById('domain_mode').value;
         var isPolygon = domainMode === 'polygon' && matType !== 'cables';
