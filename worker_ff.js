@@ -761,77 +761,42 @@ for idx in fixed_indices:
         "R_total_kN": round(R_total / 1000.0, 3),
     })
 
-# Per-cable max sag on the DEFORMED shape:
-# max perpendicular distance from each cable node to the straight chord
-# joining that cable's deformed endpoints (classic cable sag).
+# Per-cable max sag = max nodal displacement from INITIAL geometry
+# to DEFORMED geometry: max ||x_def - x_init|| over nodes of that cable.
+# Also report the single global maximum across all cables.
 cable_sags = []
+global_max_sag = None
 if mat_type in ("cables", "cable"):
-    from collections import defaultdict
     edge_cids = list(getattr(domain, "edge_cable_ids", []) or [])
     edges_arr = np.asarray(domain.edges, dtype=int)
     if len(edge_cids) != len(edges_arr):
         edge_cids = ["C1"] * len(edges_arr)
 
-    adj = defaultdict(lambda: defaultdict(list))
+    nodes_by_cable = {}
     for ei, (u, v) in enumerate(edges_arr):
         cid = str(edge_cids[ei])
-        adj[cid][int(u)].append(int(v))
-        adj[cid][int(v)].append(int(u))
+        nodes_by_cable.setdefault(cid, set()).update([int(u), int(v)])
 
-    for cid, graph in adj.items():
-        endpoints = [n for n, nbrs in graph.items() if len(nbrs) == 1]
-        start = endpoints[0] if endpoints else next(iter(graph.keys()))
-        ordered = []
-        prev = None
-        cur = start
-        seen = set()
-        while cur is not None and cur not in seen:
-            ordered.append(cur)
-            seen.add(cur)
-            nxt = None
-            for nb in graph[cur]:
-                if nb != prev:
-                    nxt = nb
-                    break
-            prev, cur = cur, nxt
-
-        if len(ordered) < 2:
-            continue
-
-        n0, n1 = ordered[0], ordered[-1]
-        p0 = equilibrium_nodes[n0].astype(float)
-        p1 = equilibrium_nodes[n1].astype(float)
-        chord = p1 - p0
-        chord_len2 = float(np.dot(chord, chord))
-        if chord_len2 < 1e-12:
-            continue
-
+    for cid, nset in nodes_by_cable.items():
         best = -1.0
         best_idx = None
-        best_proj = None
-        for ni in ordered:
-            pt = equilibrium_nodes[ni].astype(float)
-            t = float(np.dot(pt - p0, chord) / chord_len2)
-            t = max(0.0, min(1.0, t))
-            proj = p0 + t * chord
-            dist = float(np.linalg.norm(pt - proj))
-            if dist > best:
-                best = dist
+        for ni in nset:
+            d = float(deflections_mm[ni])
+            if d > best:
+                best = d
                 best_idx = int(ni)
-                best_proj = proj
-
         if best_idx is None or best < 1e-6:
             continue
-
-        cable_sags.append({
+        entry = {
             "id": cid,
             "max_sag_mm": round(best, 3),
             "node": best_idx,
-            "pos_chord": [float(v) for v in best_proj.tolist()],
-            "pos_cable": [float(v) for v in equilibrium_nodes[best_idx].tolist()],
-            "pos_original": [float(v) for v in best_proj.tolist()],
+            "pos_original": [float(v) for v in initial_nodes[best_idx].tolist()],
             "pos_deformed": [float(v) for v in equilibrium_nodes[best_idx].tolist()],
-        })
+        }
+        cable_sags.append(entry)
+        if global_max_sag is None or entry["max_sag_mm"] > global_max_sag["max_sag_mm"]:
+            global_max_sag = entry
 
 # --- CRITICAL FIX: report the ACTUAL solved grid resolution -----------------
 nx_actual_val = int(getattr(domain, "nx", payload.get("nx", 36)))
@@ -843,6 +808,7 @@ json.dumps({
     "initial_nodes":  [[float(v) for v in row] for row in initial_nodes.tolist()],
     "edge_cable_ids": list(getattr(domain, "edge_cable_ids", []) or []),
     "cable_sags":     cable_sags,
+    "global_max_sag": global_max_sag,
     "triangles":      None,
     "axial_forces":   [float(v) for v in axial_forces.tolist()],
     "stresses_mpa":   [float(v) for v in nodal_stresses_mpa.tolist()],
