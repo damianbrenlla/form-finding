@@ -376,24 +376,32 @@
         }
         .cable-net-table .c-endpoint {
             display: flex;
-            flex-wrap: wrap;
-            gap: 2px;
+            flex-wrap: nowrap;
+            gap: 3px;
             align-items: center;
         }
-        .cable-net-table .c-endpoint select { width: 34px; flex: 0 0 auto; }
-        .cable-net-table .c-endpoint .c-ref { width: 36px; flex: 1 1 auto; }
-        .cable-net-table .c-endpoint .c-t {
-            width: 40px;
+        .cable-net-table .c-endpoint select { width: 32px; flex: 0 0 auto; }
+        .cable-net-table .c-endpoint .c-ref { width: 32px; flex: 0 0 auto; }
+        .cable-net-table .c-endpoint .c-t-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
             flex: 0 0 auto;
+            margin-left: 2px;
+            padding-left: 4px;
+            border-left: 1px solid #ddd;
         }
+        .cable-net-table .c-endpoint .c-t-wrap.hidden-t { display: none; }
         .cable-net-table .c-endpoint .c-t-label {
             font-size: 0.65rem;
             font-weight: 700;
             color: #333;
             flex: 0 0 auto;
         }
-        .cable-net-table .c-endpoint .c-t.hidden-t,
-        .cable-net-table .c-endpoint .c-t-label.hidden-t { display: none; }
+        .cable-net-table .c-endpoint .c-t {
+            width: 42px;
+            flex: 0 0 auto;
+        }
 
         .btn-del {
             background: #ffffff;
@@ -1212,6 +1220,7 @@
     var currentVertices = [], currentFaces = [], currentForcesN = [];
     var currentStressesMPa = [], currentDeflectionsMM = [];
     var currentCableSags = [];
+    var currentGlobalMaxSag = null;
     var currentInitialNodes = [];
     var currentEdgeCableIds = [];
 
@@ -2116,10 +2125,13 @@
             '<option value="S"' + (typeLetter === 'S' ? ' selected' : '') + '>S</option>' +
             '<option value="C"' + (isC ? ' selected' : '') + '>C</option>' +
             '</select>' +
-            '<input type="text" class="' + prefix + '-ref c-ref" value="' + refVal + '" title="Support index (0,1,…) or cable id (C1)">' +
-            '<span class="c-t-label' + (isC ? '' : ' hidden-t') + '">t</span>' +
-            '<input type="number" class="' + prefix + '-t c-t' + (isC ? '' : ' hidden-t') +
-            '" value="' + tVal + '" min="0" max="1" step="0.05" title="Position along host cable (0–1)">' +
+            '<input type="text" class="' + prefix + '-ref c-ref" value="' + refVal +
+            '" title="For S: support index 0,1,…  For C: host cable id e.g. C1">' +
+            '<span class="c-t-wrap' + (isC ? '' : ' hidden-t') + '">' +
+            '<span class="c-t-label">t</span>' +
+            '<input type="number" class="' + prefix + '-t c-t" value="' + tVal +
+            '" min="0" max="1" step="0.05" title="Ratio along host cable (0 = start, 1 = end)">' +
+            '</span>' +
             '</div>'
         );
     }
@@ -2127,14 +2139,12 @@
     function syncCableEndpointT(selectEl) {
         var wrap = selectEl.closest('.c-endpoint');
         if (!wrap) return;
-        var tInput = wrap.querySelector('.c-t');
-        var tLabel = wrap.querySelector('.c-t-label');
+        var tWrap = wrap.querySelector('.c-t-wrap');
+        if (!tWrap) return;
         if (selectEl.value === 'C') {
-            if (tInput) tInput.classList.remove('hidden-t');
-            if (tLabel) tLabel.classList.remove('hidden-t');
+            tWrap.classList.remove('hidden-t');
         } else {
-            if (tInput) tInput.classList.add('hidden-t');
-            if (tLabel) tLabel.classList.add('hidden-t');
+            tWrap.classList.add('hidden-t');
         }
     }
 
@@ -3194,64 +3204,63 @@
         while (sagIndicatorGroup.children.length > 0) {
             sagIndicatorGroup.remove(sagIndicatorGroup.children[0]);
         }
+        // Hide grey original-cable overlay in sag mode — focus on one clear indicator
+        if (originalCableGroup) originalCableGroup.visible = false;
 
         if (!currentVertices.length) return;
 
-        // Prefer solver-reported per-cable sags (max |u| from original → deformed)
-        var sags = currentCableSags && currentCableSags.length
-            ? currentCableSags
-            : null;
-
-        if (!sags) {
-            // Fallback: single global max nodal displacement
+        // Single overall max sag: max ||x_def - x_init|| among all cable nodes
+        var s = currentGlobalMaxSag || null;
+        if (!s && currentCableSags && currentCableSags.length) {
+            s = currentCableSags[0];
+            for (var i = 1; i < currentCableSags.length; i++) {
+                if (currentCableSags[i].max_sag_mm > s.max_sag_mm) s = currentCableSags[i];
+            }
+        }
+        if (!s) {
             var best = -1, bestI = -1;
-            for (var i = 0; i < currentDeflectionsMM.length; i++) {
-                if (currentDeflectionsMM[i] > best) {
-                    best = currentDeflectionsMM[i];
-                    bestI = i;
+            for (var j = 0; j < currentDeflectionsMM.length; j++) {
+                if (currentDeflectionsMM[j] > best) {
+                    best = currentDeflectionsMM[j];
+                    bestI = j;
                 }
             }
             if (bestI < 0 || best < 1e-3) return;
-            var o = (currentInitialNodes[bestI] || currentVertices[bestI]);
-            var d = currentVertices[bestI];
-            sags = [{
-                id: 'C1',
+            s = {
+                id: '',
                 max_sag_mm: best,
-                pos_original: o,
-                pos_deformed: d
-            }];
+                pos_original: currentInitialNodes[bestI] || currentVertices[bestI],
+                pos_deformed: currentVertices[bestI]
+            };
         }
+        if (!s || !(s.max_sag_mm > 1e-3)) return;
 
-        sags.forEach(function(s) {
-            if (!s || !(s.max_sag_mm > 1e-3)) return;
-            // Chord point on deformed end-to-end line → point on deformed cable
-            var pc = s.pos_chord || s.pos_original;
-            var pk = s.pos_cable || s.pos_deformed;
-            if (!pc || !pk) return;
+        var po = s.pos_original;
+        var pd = s.pos_deformed;
+        if (!po || !pd) return;
 
-            // Scene mapping: (x, z, y)
-            var chordPt = new THREE.Vector3(pc[0], pc[2], pc[1]);
-            var cablePt = new THREE.Vector3(pk[0], pk[2], pk[1]);
+        // Scene mapping: (x, z, y) — line from initial position to deformed position
+        var pInit = new THREE.Vector3(po[0], po[2], po[1]);
+        var pDef = new THREE.Vector3(pd[0], pd[2], pd[1]);
 
-            var lineGeo = new THREE.BufferGeometry().setFromPoints([chordPt, cablePt]);
-            var lineMat = new THREE.LineDashedMaterial({
-                color: 0x00aa55,
-                dashSize: 40,
-                gapSize: 20,
-                linewidth: 2
-            });
-            var dropLine = new THREE.Line(lineGeo, lineMat);
-            dropLine.computeLineDistances();
-            sagIndicatorGroup.add(dropLine);
-
-            var midPoint = new THREE.Vector3().addVectors(chordPt, cablePt).multiplyScalar(0.5);
-            var label = (s.id ? (s.id + ' ') : '') +
-                'Max Sag: ' + Number(s.max_sag_mm).toFixed(1) + ' mm';
-            var sprite = makeTextSprite(label, '#00aa55');
-            sprite.scale.multiplyScalar(1.5);
-            sprite.position.copy(midPoint).add(new THREE.Vector3(0, 0, 120));
-            sagIndicatorGroup.add(sprite);
+        var lineGeo = new THREE.BufferGeometry().setFromPoints([pInit, pDef]);
+        var lineMat = new THREE.LineDashedMaterial({
+            color: 0x00aa55,
+            dashSize: 40,
+            gapSize: 20,
+            linewidth: 2
         });
+        var dropLine = new THREE.Line(lineGeo, lineMat);
+        dropLine.computeLineDistances();
+        sagIndicatorGroup.add(dropLine);
+
+        var midPoint = new THREE.Vector3().addVectors(pInit, pDef).multiplyScalar(0.5);
+        var label = (s.id ? (s.id + ' ') : '') +
+            'Max Sag: ' + Number(s.max_sag_mm).toFixed(1) + ' mm';
+        var sprite = makeTextSprite(label, '#00aa55');
+        sprite.scale.multiplyScalar(1.5);
+        sprite.position.copy(midPoint).add(new THREE.Vector3(0, 0, 120));
+        sagIndicatorGroup.add(sprite);
     }
 
     function initWasmEngine() {
@@ -3291,6 +3300,7 @@
             currentStressesMPa = data.data.stresses_mpa;
             currentDeflectionsMM = data.data.deflections_mm || [];
             currentCableSags = data.data.cable_sags || [];
+            currentGlobalMaxSag = data.data.global_max_sag || null;
             currentInitialNodes = data.data.initial_nodes || [];
             currentEdgeCableIds = data.data.edge_cable_ids || [];
 
@@ -3587,7 +3597,17 @@
             1.0;
 
         if (matType === 'cables') {
-            renderOriginalCableReference();
+            if (renderMode === 'cable_sag') {
+                if (originalCableGroup) {
+                    while (originalCableGroup.children.length > 0) {
+                        originalCableGroup.remove(originalCableGroup.children[0]);
+                    }
+                    originalCableGroup.visible = false;
+                }
+            } else {
+                if (originalCableGroup) originalCableGroup.visible = true;
+                renderOriginalCableReference();
+            }
 
             var cableGroup = new THREE.Group();
             var d = parseFloat(document.getElementById('sec_cable_d').value) || 24.0;
