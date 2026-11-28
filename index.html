@@ -376,31 +376,39 @@
         }
         .cable-net-table .c-endpoint {
             display: flex;
+            flex-direction: column;
+            gap: 3px;
+            align-items: stretch;
+            min-width: 0;
+        }
+        .cable-net-table .c-endpoint .c-end-row {
+            display: flex;
             flex-wrap: nowrap;
             gap: 3px;
             align-items: center;
         }
-        .cable-net-table .c-endpoint select { width: 32px; flex: 0 0 auto; }
-        .cable-net-table .c-endpoint .c-ref { width: 32px; flex: 0 0 auto; }
+        .cable-net-table .c-endpoint select { width: 34px; flex: 0 0 auto; }
+        .cable-net-table .c-endpoint .c-ref { width: 40px; flex: 1 1 auto; min-width: 28px; }
         .cable-net-table .c-endpoint .c-t-wrap {
-            display: inline-flex;
+            display: flex;
             align-items: center;
-            gap: 2px;
-            flex: 0 0 auto;
-            margin-left: 2px;
-            padding-left: 4px;
-            border-left: 1px solid #ddd;
+            gap: 4px;
+            width: 100%;
         }
-        .cable-net-table .c-endpoint .c-t-wrap.hidden-t { display: none; }
+        .cable-net-table .c-endpoint .c-t-wrap.hidden-t { display: none !important; }
         .cable-net-table .c-endpoint .c-t-label {
-            font-size: 0.65rem;
+            font-size: 0.68rem;
             font-weight: 700;
-            color: #333;
+            color: #000;
             flex: 0 0 auto;
         }
         .cable-net-table .c-endpoint .c-t {
-            width: 42px;
-            flex: 0 0 auto;
+            width: 52px;
+            flex: 1 1 auto;
+            min-width: 44px;
+            border: 1px solid #ccc !important;
+            padding: 2px 4px !important;
+            background: #fff;
         }
 
         .btn-del {
@@ -2121,17 +2129,19 @@
         var isC = typeLetter === 'C';
         return (
             '<div class="c-endpoint">' +
+            '<div class="c-end-row">' +
             '<select class="' + prefix + '-type" onchange="syncCableEndpointT(this)">' +
             '<option value="S"' + (typeLetter === 'S' ? ' selected' : '') + '>S</option>' +
             '<option value="C"' + (isC ? ' selected' : '') + '>C</option>' +
             '</select>' +
             '<input type="text" class="' + prefix + '-ref c-ref" value="' + refVal +
             '" title="For S: support index 0,1,…  For C: host cable id e.g. C1">' +
-            '<span class="c-t-wrap' + (isC ? '' : ' hidden-t') + '">' +
+            '</div>' +
+            '<div class="c-t-wrap' + (isC ? '' : ' hidden-t') + '">' +
             '<span class="c-t-label">t</span>' +
             '<input type="number" class="' + prefix + '-t c-t" value="' + tVal +
             '" min="0" max="1" step="0.05" title="Ratio along host cable (0 = start, 1 = end)">' +
-            '</span>' +
+            '</div>' +
             '</div>'
         );
     }
