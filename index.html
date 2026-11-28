@@ -386,7 +386,14 @@
             width: 40px;
             flex: 0 0 auto;
         }
-        .cable-net-table .c-endpoint .c-t.hidden-t { display: none; }
+        .cable-net-table .c-endpoint .c-t-label {
+            font-size: 0.65rem;
+            font-weight: 700;
+            color: #333;
+            flex: 0 0 auto;
+        }
+        .cable-net-table .c-endpoint .c-t.hidden-t,
+        .cable-net-table .c-endpoint .c-t-label.hidden-t { display: none; }
 
         .btn-del {
             background: #ffffff;
@@ -1204,6 +1211,9 @@
     var axesScene, axesCamera, axesGroup;
     var currentVertices = [], currentFaces = [], currentForcesN = [];
     var currentStressesMPa = [], currentDeflectionsMM = [];
+    var currentCableSags = [];
+    var currentInitialNodes = [];
+    var currentEdgeCableIds = [];
 
     // Use the actual solved grid resolution when rebuilding membrane triangles.
     var currentNxActual = null, currentNyActual = null;
@@ -2107,6 +2117,7 @@
             '<option value="C"' + (isC ? ' selected' : '') + '>C</option>' +
             '</select>' +
             '<input type="text" class="' + prefix + '-ref c-ref" value="' + refVal + '" title="Support index (0,1,…) or cable id (C1)">' +
+            '<span class="c-t-label' + (isC ? '' : ' hidden-t') + '">t</span>' +
             '<input type="number" class="' + prefix + '-t c-t' + (isC ? '' : ' hidden-t') +
             '" value="' + tVal + '" min="0" max="1" step="0.05" title="Position along host cable (0–1)">' +
             '</div>'
@@ -2117,11 +2128,13 @@
         var wrap = selectEl.closest('.c-endpoint');
         if (!wrap) return;
         var tInput = wrap.querySelector('.c-t');
-        if (!tInput) return;
+        var tLabel = wrap.querySelector('.c-t-label');
         if (selectEl.value === 'C') {
-            tInput.classList.remove('hidden-t');
+            if (tInput) tInput.classList.remove('hidden-t');
+            if (tLabel) tLabel.classList.remove('hidden-t');
         } else {
-            tInput.classList.add('hidden-t');
+            if (tInput) tInput.classList.add('hidden-t');
+            if (tLabel) tLabel.classList.add('hidden-t');
         }
     }
 
@@ -3184,77 +3197,61 @@
 
         if (!currentVertices.length) return;
 
-        var pointSups = getPointSupportArrayData();
+        // Prefer solver-reported per-cable sags (max |u| from original → deformed)
+        var sags = currentCableSags && currentCableSags.length
+            ? currentCableSags
+            : null;
 
-        var p1 = pointSups.length > 0
-            ? new THREE.Vector3(pointSups[0].x, pointSups[0].z, pointSups[0].y)
-            : new THREE.Vector3(0, 0, 0);
-
-        var p2 = pointSups.length > 1
-            ? new THREE.Vector3(pointSups[1].x, pointSups[1].z, pointSups[1].y)
-            : new THREE.Vector3(activeLx, 0, 0);
-
-        var chordVec = new THREE.Vector3().subVectors(p2, p1);
-        var chordLenSq = chordVec.lengthSq();
-
-        var maxSagMM = -1.0;
-        var maxSagNodePos = null;
-        var chordProjPos = null;
-
-        currentVertices.forEach(function(v) {
-            var nodePos = new THREE.Vector3(v[0], v[2], v[1]);
-            var vVec = new THREE.Vector3().subVectors(nodePos, p1);
-
-            var t = chordLenSq > 1e-6
-                ? vVec.dot(chordVec) / chordLenSq
-                : 0.0;
-
-            t = Math.max(0.0, Math.min(1.0, t));
-
-            var projOnChord = new THREE.Vector3().copy(p1).add(
-                chordVec.clone().multiplyScalar(t)
-            );
-
-            var sagDistance = nodePos.distanceTo(projOnChord);
-
-            if (sagDistance > maxSagMM) {
-                maxSagMM = sagDistance;
-                maxSagNodePos = nodePos;
-                chordProjPos = projOnChord;
+        if (!sags) {
+            // Fallback: single global max nodal displacement
+            var best = -1, bestI = -1;
+            for (var i = 0; i < currentDeflectionsMM.length; i++) {
+                if (currentDeflectionsMM[i] > best) {
+                    best = currentDeflectionsMM[i];
+                    bestI = i;
+                }
             }
-        });
+            if (bestI < 0 || best < 1e-3) return;
+            var o = (currentInitialNodes[bestI] || currentVertices[bestI]);
+            var d = currentVertices[bestI];
+            sags = [{
+                id: 'C1',
+                max_sag_mm: best,
+                pos_original: o,
+                pos_deformed: d
+            }];
+        }
 
-        if (maxSagNodePos && chordProjPos && maxSagMM > 1e-3) {
-            var lineGeo = new THREE.BufferGeometry().setFromPoints([
-                chordProjPos,
-                maxSagNodePos
-            ]);
+        sags.forEach(function(s) {
+            if (!s || !(s.max_sag_mm > 1e-3)) return;
+            // Chord point on deformed end-to-end line → point on deformed cable
+            var pc = s.pos_chord || s.pos_original;
+            var pk = s.pos_cable || s.pos_deformed;
+            if (!pc || !pk) return;
 
+            // Scene mapping: (x, z, y)
+            var chordPt = new THREE.Vector3(pc[0], pc[2], pc[1]);
+            var cablePt = new THREE.Vector3(pk[0], pk[2], pk[1]);
+
+            var lineGeo = new THREE.BufferGeometry().setFromPoints([chordPt, cablePt]);
             var lineMat = new THREE.LineDashedMaterial({
                 color: 0x00aa55,
                 dashSize: 40,
                 gapSize: 20,
                 linewidth: 2
             });
-
             var dropLine = new THREE.Line(lineGeo, lineMat);
             dropLine.computeLineDistances();
             sagIndicatorGroup.add(dropLine);
 
-            var midPoint = new THREE.Vector3().addVectors(
-                chordProjPos,
-                maxSagNodePos
-            ).multiplyScalar(0.5);
-
-            var sprite = makeTextSprite(
-                `Max Sag: ${maxSagMM.toFixed(1)} mm`,
-                '#00aa55'
-            );
-
+            var midPoint = new THREE.Vector3().addVectors(chordPt, cablePt).multiplyScalar(0.5);
+            var label = (s.id ? (s.id + ' ') : '') +
+                'Max Sag: ' + Number(s.max_sag_mm).toFixed(1) + ' mm';
+            var sprite = makeTextSprite(label, '#00aa55');
             sprite.scale.multiplyScalar(1.5);
             sprite.position.copy(midPoint).add(new THREE.Vector3(0, 0, 120));
             sagIndicatorGroup.add(sprite);
-        }
+        });
     }
 
     function initWasmEngine() {
@@ -3293,6 +3290,9 @@
             currentForcesN = data.data.axial_forces || [];
             currentStressesMPa = data.data.stresses_mpa;
             currentDeflectionsMM = data.data.deflections_mm || [];
+            currentCableSags = data.data.cable_sags || [];
+            currentInitialNodes = data.data.initial_nodes || [];
+            currentEdgeCableIds = data.data.edge_cable_ids || [];
 
             currentNxActual =
                 typeof data.data.nx_actual === 'number'
@@ -3514,42 +3514,39 @@
         }
 
         var matType = document.getElementById('mat_type').value;
-        if (matType !== 'cables' || !currentVertices.length) return;
-
-        var pointSups = getPointSupportArrayData();
-        if (pointSups.length < 2) return;
-
-        var pA = pointSups[0], pB = pointSups[1];
-
-        var p1 = new THREE.Vector3(pA.x, pA.z, pA.y);
-        var p2 = new THREE.Vector3(pB.x, pB.z, pB.y);
-
-        var nx = parseInt(document.getElementById('nx').value) || 36;
-        nx = Math.max(nx, 2);
+        if (matType !== 'cables') return;
 
         var positions = [];
 
-        for (var i = 0; i < nx; i++) {
-            var t1 = i / nx;
-            var t2 = (i + 1) / nx;
-
-            positions.push(
-                p1.x + t1 * (p2.x - p1.x),
-                p1.y + t1 * (p2.y - p1.y),
-                p1.z + t1 * (p2.z - p1.z),
-                p1.x + t2 * (p2.x - p1.x),
-                p1.y + t2 * (p2.y - p1.y),
-                p1.z + t2 * (p2.z - p1.z)
-            );
+        // Prefer solver undeformed nodes + edges (multi-cable accurate)
+        if (currentInitialNodes.length && currentFaces.length) {
+            currentFaces.forEach(function(e) {
+                var a = currentInitialNodes[e[0]];
+                var b = currentInitialNodes[e[1]];
+                if (!a || !b) return;
+                positions.push(a[0], a[2], a[1], b[0], b[2], b[1]);
+            });
+        } else {
+            // Fallback: straight chords from cable table endpoints
+            var supports = getPointSupportArrayData();
+            var cables = getCableArrayData();
+            var byId = {};
+            cables.forEach(function(c) { byId[c.id] = c; });
+            cables.forEach(function(c) {
+                var pA = _endpointXYZ(c.start, byId, supports);
+                var pB = _endpointXYZ(c.end, byId, supports);
+                if (!pA || !pB) return;
+                positions.push(pA.x, pA.z, pA.y, pB.x, pB.z, pB.y);
+            });
         }
 
-        var geo = new THREE.BufferGeometry();
+        if (!positions.length) return;
 
+        var geo = new THREE.BufferGeometry();
         geo.setAttribute(
             'position',
             new THREE.Float32BufferAttribute(positions, 3)
         );
-
         var line = new THREE.LineSegments(
             geo,
             new THREE.LineBasicMaterial({
@@ -3559,7 +3556,6 @@
                 depthTest: false
             })
         );
-
         originalCableGroup.add(line);
     }
 
