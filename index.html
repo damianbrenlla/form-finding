@@ -710,7 +710,7 @@
         <input type="number" id="sec_fabric_t" value="1.2" step="0.1">
     </div>
 
-    <div class="control-group">
+    <div id="mesh_div_group" class="control-group">
         <label id="mesh_div_label">FE Mesh Divisions nx, ny</label>
         <div style="display: flex; gap: 6px;">
             <input
@@ -1115,6 +1115,7 @@
         </label>
         <p style="font-size: 0.68rem; color: #888888; margin: 4px 0 0 0; line-height: 1.3;">
             Toggle green reaction vectors and their kN labels at each support. Hover a vector for the Rx / Ry / Rz component breakdown.
+            For cables: the sag view shows the overall maximum sag; hover any cable to see that cable’s own max sag.
         </p>
     </div>
 
@@ -1791,7 +1792,9 @@
             prestressContainer.style.display = 'flex';
             var cableNetCard = document.getElementById('cable_network_card');
             if (cableNetCard) cableNetCard.style.display = 'flex';
-            meshLabel.innerText = "Default Segments (nx)";
+            // Segments are defined per cable in the Cable Network table
+            var meshGroup = document.getElementById('mesh_div_group');
+            if (meshGroup) meshGroup.style.display = 'none';
             nyContainer.style.display = 'none';
             ensureDefaultCableRow();
 
@@ -1832,6 +1835,8 @@
             prestressContainer.style.display = 'none';
             var cableNetCardM = document.getElementById('cable_network_card');
             if (cableNetCardM) cableNetCardM.style.display = 'none';
+            var meshGroupM = document.getElementById('mesh_div_group');
+            if (meshGroupM) meshGroupM.style.display = '';
             meshLabel.innerText = "FE Mesh Divisions nx, ny";
             nyContainer.style.display = 'block';
 
@@ -2059,39 +2064,78 @@
             -((event.clientY - rect.top) / container.clientHeight) * 2 + 1;
 
         var tooltip = document.getElementById('reaction-tooltip');
-
-        if (!reactionGroup || reactionGroup.children.length === 0) {
-            tooltip.style.display = 'none';
-            return;
-        }
+        if (!tooltip) return;
 
         raycaster.setFromCamera(mouse, camera);
-        var intersects = raycaster.intersectObjects(reactionGroup.children, true);
 
-        if (intersects.length > 0) {
-            var obj = intersects[0].object;
-
-            while (obj && !obj.userData.reactionData && obj.parent) {
-                obj = obj.parent;
+        // 1) Reaction vectors
+        if (reactionGroup && reactionGroup.children.length > 0) {
+            var rHits = raycaster.intersectObjects(reactionGroup.children, true);
+            if (rHits.length > 0) {
+                var obj = rHits[0].object;
+                while (obj && !obj.userData.reactionData && obj.parent) {
+                    obj = obj.parent;
+                }
+                if (obj && obj.userData.reactionData) {
+                    var d = obj.userData.reactionData;
+                    tooltip.style.display = 'block';
+                    tooltip.style.left = (event.clientX - rect.left + 15) + 'px';
+                    tooltip.style.top = (event.clientY - rect.top + 15) + 'px';
+                    tooltip.innerHTML =
+                        '<div class="tt-title">' + (d.type || 'Reaction Vector') + '</div>' +
+                        '<div><b>R<sub>x</sub>:</b> ' + d.Rx.toFixed(2) + ' kN</div>' +
+                        '<div><b>R<sub>y</sub>:</b> ' + d.Ry.toFixed(2) + ' kN</div>' +
+                        '<div><b>R<sub>z</sub>:</b> ' + d.Rz.toFixed(2) + ' kN</div>' +
+                        '<div style="border-top: 1px solid #e5e5e5; margin-top: 4px; padding-top: 3px;">' +
+                        '<b>R<sub>total</sub>:</b> ' + d.Rtotal.toFixed(2) + ' kN</div>';
+                    return;
+                }
             }
+        }
 
-            if (obj && obj.userData.reactionData) {
-                var d = obj.userData.reactionData;
-
-                tooltip.style.display = 'block';
-                tooltip.style.left = (event.clientX - rect.left + 15) + 'px';
-                tooltip.style.top = (event.clientY - rect.top + 15) + 'px';
-
-                tooltip.innerHTML = `
-                    <div class="tt-title">${d.type || "Reaction Vector"}</div>
-                    <div><b>R<sub>x</sub>:</b> ${d.Rx.toFixed(2)} kN</div>
-                    <div><b>R<sub>y</sub>:</b> ${d.Ry.toFixed(2)} kN</div>
-                    <div><b>R<sub>z</sub>:</b> ${d.Rz.toFixed(2)} kN</div>
-                    <div style="border-top: 1px solid #e5e5e5; margin-top: 4px; padding-top: 3px;">
-                        <b>R<sub>total</sub>:</b> ${d.Rtotal.toFixed(2)} kN
-                    </div>
-                `;
-                return;
+        // 2) Cable hover → per-cable max sag
+        var matType = document.getElementById('mat_type')
+            ? document.getElementById('mat_type').value
+            : '';
+        if (matType === 'cables' && mesh && currentVertices.length) {
+            var cHits = raycaster.intersectObjects(
+                mesh.isGroup ? mesh.children : [mesh],
+                true
+            );
+            if (cHits.length > 0) {
+                var cobj = cHits[0].object;
+                while (cobj && cobj.userData.cableId == null && cobj.parent) {
+                    cobj = cobj.parent;
+                }
+                if (cobj && cobj.userData.cableId != null) {
+                    var cid = cobj.userData.cableId;
+                    var sag = cobj.userData.maxSagMm;
+                    if (sag == null && currentCableSags) {
+                        for (var si = 0; si < currentCableSags.length; si++) {
+                            if (String(currentCableSags[si].id) === String(cid)) {
+                                sag = currentCableSags[si].max_sag_mm;
+                                break;
+                            }
+                        }
+                    }
+                    tooltip.style.display = 'block';
+                    tooltip.style.left = (event.clientX - rect.left + 15) + 'px';
+                    tooltip.style.top = (event.clientY - rect.top + 15) + 'px';
+                    tooltip.innerHTML =
+                        '<div class="tt-title">Cable ' + cid + '</div>' +
+                        '<div><b>Max sag:</b> ' +
+                        (sag != null ? Number(sag).toFixed(1) + ' mm' : 'n/a') +
+                        '</div>' +
+                        (currentGlobalMaxSag
+                            ? '<div style="border-top: 1px solid #e5e5e5; margin-top: 4px; padding-top: 3px;">' +
+                              '<b>Overall max:</b> ' +
+                              Number(currentGlobalMaxSag.max_sag_mm).toFixed(1) +
+                              ' mm (' +
+                              (currentGlobalMaxSag.id || '') +
+                              ')</div>'
+                            : '');
+                    return;
+                }
             }
         }
 
@@ -2164,7 +2208,7 @@
         if (!tbody) return;
         var n = tbody.querySelectorAll('tr').length + 1;
         var defPre = parseFloat(document.getElementById('prestress').value) || 5000;
-        var defSeg = parseInt(document.getElementById('nx').value, 10) || 12;
+        var defSeg = 12;
         id = id || ('C' + n);
         startType = startType || 'S';
         endType = endType || 'S';
@@ -2861,19 +2905,33 @@
             document.getElementById('domain_mode').value === 'polygon' &&
             matType !== 'cables';
 
-        getPointSupportArrayData().forEach(function(ps) {
+        getPointSupportArrayData().forEach(function(ps, si) {
             var ptMesh = new THREE.Mesh(ptPinGeo, pinMat);
             ptMesh.position.set(ps.x, ps.z - 75, ps.y);
             scene.add(ptMesh);
             supportGizmos.push(ptMesh);
+
+            var sid = ps.id || ('S' + si);
+            var lbl = makeTextSprite(String(sid), '#000000');
+            lbl.scale.multiplyScalar(0.55);
+            lbl.position.set(ps.x, ps.z + 80, ps.y);
+            scene.add(lbl);
+            supportGizmos.push(lbl);
         });
 
         if (isPolygon) {
-            getInternalSupportArrayData().forEach(function(ps) {
+            getInternalSupportArrayData().forEach(function(ps, ii) {
                 var ptMesh = new THREE.Mesh(ptPinGeo, intMat);
                 ptMesh.position.set(ps.x, ps.z - 75, ps.y);
                 scene.add(ptMesh);
                 supportGizmos.push(ptMesh);
+
+                var iid = 'I' + ii;
+                var ilbl = makeTextSprite(iid, '#000000');
+                ilbl.scale.multiplyScalar(0.55);
+                ilbl.position.set(ps.x, ps.z + 80, ps.y);
+                scene.add(ilbl);
+                supportGizmos.push(ilbl);
             });
         }
 
@@ -3644,6 +3702,11 @@
             var d = parseFloat(document.getElementById('sec_cable_d').value) || 24.0;
             var radius = Math.max(d / 2.0, 10.0);
 
+            var sagById = {};
+            (currentCableSags || []).forEach(function(cs) {
+                if (cs && cs.id != null) sagById[String(cs.id)] = cs;
+            });
+
             currentFaces.forEach(function(edge, idx) {
                 var p1 = new THREE.Vector3(
                     currentVertices[edge[0]][0],
@@ -3675,7 +3738,16 @@
                     clipShadows: true
                 });
 
-                cableGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
+                var tubeMesh = new THREE.Mesh(tubeGeo, tubeMat);
+                var cid = (currentEdgeCableIds && currentEdgeCableIds[idx])
+                    ? String(currentEdgeCableIds[idx])
+                    : 'C1';
+                var sagInfo = sagById[cid] || null;
+                tubeMesh.userData.cableId = cid;
+                tubeMesh.userData.maxSagMm = sagInfo
+                    ? sagInfo.max_sag_mm
+                    : null;
+                cableGroup.add(tubeMesh);
             });
 
             mesh = cableGroup;
