@@ -595,11 +595,14 @@ domain = FormFindingDomain3D(
 )
 
 # ------------------------------------------------------------------
-# CABLE SPECIAL CASE – force a pure 1-D polyline between the two
-# supports.  This completely overrides the surface_grid so that
-# ForceDensity always solves a single chain that reaches the supports.
+# CABLE TOPOLOGY
+# Prefer explicit multi-cable network from payload["cables"] when present.
+# Otherwise keep legacy single 1-D polyline between the first two supports.
 # ------------------------------------------------------------------
-if mat_type in ("cables", "cable") and len(point_sups) >= 2:
+cables_spec = payload.get("cables") or []
+if mat_type in ("cables", "cable") and isinstance(cables_spec, list) and len(cables_spec) > 0:
+    domain.build_cable_network(point_sups, cables_spec)
+elif mat_type in ("cables", "cable") and len(point_sups) >= 2:
     pA = point_sups[0]
     pB = point_sups[1]
     # order by dominant plan direction so ratio 0 → start is consistent
@@ -623,15 +626,14 @@ if mat_type in ("cables", "cable") and len(point_sups) >= 2:
 
     edges = np.array([[i, i + 1] for i in range(nx)], dtype=int)
 
-    # overwrite domain geometry
     domain.nodes = nodes
     domain.edges = edges
-    domain.fixed_nodes = {0, nx}          # the two ends
+    domain.fixed_nodes = {0, nx}
     domain.nx = nx
     domain.ny = 1
-    # keep xmin/xmax etc. for any downstream code that reads them
     domain.xmin, domain.xmax = min(x1, x2), max(x1, x2)
     domain.ymin, domain.ymax = min(y1, y2), max(y1, y2)
+    domain.edge_prestress_N = np.full(len(edges), float(payload.get("prestress", 0.0)), dtype=float)
 
 # Discrete Point Supports (only needed for non-cable cases now)
 seed_z_map = {}
