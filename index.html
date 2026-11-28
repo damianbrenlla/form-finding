@@ -1009,11 +1009,11 @@
 
     <div class="control-group" style="margin-top: 8px;">
         <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-            <input type="checkbox" id="show_reaction_labels" checked onchange="setReactionLabelsVisible(this.checked)">
-            Show reaction values (kN)
+            <input type="checkbox" id="show_reaction_vectors" checked onchange="setReactionVectorsVisible(this.checked)">
+            Show reaction arrows &amp; values
         </label>
         <p style="font-size: 0.68rem; color: #888888; margin: 4px 0 0 0; line-height: 1.3;">
-            Toggle the numeric reaction labels next to the green reaction arrows. Arrows stay visible either way.
+            Toggle green reaction arrows and their kN labels at each support. Hover an arrow for the Rx / Ry / Rz component breakdown.
         </p>
     </div>
 
@@ -1485,13 +1485,9 @@
         return sprite;
     }
 
-    function setReactionLabelsVisible(visible) {
+    function setReactionVectorsVisible(visible) {
         if (!reactionGroup) return;
-        reactionGroup.children.forEach(function(child) {
-            if (child.userData && child.userData.isReactionLabel) {
-                child.visible = !!visible;
-            }
-        });
+        reactionGroup.visible = !!visible;
     }
 
     var STOCK_RECT_SUPPORTS = [
@@ -2889,19 +2885,16 @@
                         '#00aa55'
                     );
                     sprite.userData.isReactionLabel = true;
-                    sprite.scale.multiplyScalar(1.15);
-                    // Place label near the arrow tip (slightly beyond head), not far out
-                    var labelOffset = Math.min(arrowLen * 0.12, 80);
-                    sprite.position.copy(midPos).add(
-                        dir.clone().multiplyScalar(arrowLen + labelOffset)
-                    );
+                    sprite.scale.multiplyScalar(1.0);
+                    // Anchor label at the support (line mid-point), small lift off the node
+                    sprite.position.copy(midPos).add(new THREE.Vector3(0, 120, 0));
 
                     reactionGroup.add(sprite);
                 }
             });
 
-            var labelsOn = document.getElementById('show_reaction_labels');
-            setReactionLabelsVisible(!labelsOn || labelsOn.checked);
+            var vecToggle = document.getElementById('show_reaction_vectors');
+            setReactionVectorsVisible(!vecToggle || vecToggle.checked);
             return;
         }
 
@@ -2933,19 +2926,16 @@
                     '#00aa55'
                 );
                 sprite.userData.isReactionLabel = true;
-                sprite.scale.multiplyScalar(1.15);
-                // Place label just beyond the arrow tip so it reads with the vector
-                var labelOffset = Math.min(arrowLen * 0.12, 80);
-                sprite.position.copy(origin).add(
-                    dir.clone().multiplyScalar(arrowLen + labelOffset)
-                );
+                sprite.scale.multiplyScalar(1.0);
+                // Anchor label at the support node with a small vertical offset
+                sprite.position.copy(origin).add(new THREE.Vector3(0, 120, 0));
 
                 reactionGroup.add(sprite);
             }
         });
 
-        var labelsOn = document.getElementById('show_reaction_labels');
-        setReactionLabelsVisible(!labelsOn || labelsOn.checked);
+        var vecToggle = document.getElementById('show_reaction_vectors');
+        setReactionVectorsVisible(!vecToggle || vecToggle.checked);
     }
 
     function renderCableSagIndicator() {
