@@ -634,6 +634,7 @@ elif mat_type in ("cables", "cable") and len(point_sups) >= 2:
     domain.xmin, domain.xmax = min(x1, x2), max(x1, x2)
     domain.ymin, domain.ymax = min(y1, y2), max(y1, y2)
     domain.edge_prestress_N = np.full(len(edges), float(payload.get("prestress", 0.0)), dtype=float)
+    domain.edge_cable_ids = ["C1"] * len(edges)
 
 # Discrete Point Supports (only needed for non-cable cases now)
 seed_z_map = {}
@@ -702,6 +703,11 @@ else:
 include_sw = bool(payload.get("include_self_weight", True))
 gamma      = mat_props.get("gamma_kn_m3", 25.0) if include_sw else 0.0
 
+# Snapshot undeformed geometry BEFORE solve (solver uses a copy, but be explicit)
+initial_nodes = np.copy(domain.nodes).astype(float)
+if not hasattr(domain, "edge_cable_ids") or domain.edge_cable_ids is None:
+    domain.edge_cable_ids = ["C1"] * len(domain.edges)
+
 solver = FormFindingSolverFactory.create(
     material_type          = mat_type,
     domain                 = domain,
@@ -720,7 +726,7 @@ equilibrium_nodes, axial_forces, reactions, diagnostics = solver.solve_equilibri
     rel_tol    = 1e-4
 )
 
-displacement_vecs = equilibrium_nodes - np.copy(domain.nodes).astype(float)
+displacement_vecs = equilibrium_nodes - initial_nodes
 deflections_mm = np.linalg.norm(displacement_vecs, axis=1)
 u_max = float(np.max(deflections_mm)) if len(deflections_mm) > 0 else 0.0
 
@@ -755,6 +761,35 @@ for idx in fixed_indices:
         "R_total_kN": round(R_total / 1000.0, 3),
     })
 
+# Per-cable max sag = max nodal displacement magnitude on that cable's nodes
+# (distance between original position and deformed position, any direction)
+cable_sags = []
+if mat_type in ("cables", "cable"):
+    edge_cids = list(getattr(domain, "edge_cable_ids", []) or [])
+    if len(edge_cids) != len(domain.edges):
+        edge_cids = ["C1"] * len(domain.edges)
+    nodes_by_cable = {}
+    for ei, (u, v) in enumerate(np.asarray(domain.edges, dtype=int)):
+        cid = str(edge_cids[ei])
+        nodes_by_cable.setdefault(cid, set()).update([int(u), int(v)])
+    for cid, nset in nodes_by_cable.items():
+        best = -1.0
+        best_idx = None
+        for ni in nset:
+            d = float(deflections_mm[ni])
+            if d > best:
+                best = d
+                best_idx = int(ni)
+        if best_idx is None:
+            continue
+        cable_sags.append({
+            "id": cid,
+            "max_sag_mm": round(best, 3),
+            "node": best_idx,
+            "pos_original": [float(v) for v in initial_nodes[best_idx].tolist()],
+            "pos_deformed": [float(v) for v in equilibrium_nodes[best_idx].tolist()],
+        })
+
 # --- CRITICAL FIX: report the ACTUAL solved grid resolution -----------------
 nx_actual_val = int(getattr(domain, "nx", payload.get("nx", 36)))
 ny_actual_val = int(getattr(domain, "ny", payload.get("ny", 12)))
@@ -762,6 +797,9 @@ ny_actual_val = int(getattr(domain, "ny", payload.get("ny", 12)))
 json.dumps({
     "nodes":          [[float(v) for v in row] for row in equilibrium_nodes.tolist()],
     "edges":          [[int(v)   for v in row] for row in np.asarray(domain.edges, dtype=int).tolist()],
+    "initial_nodes":  [[float(v) for v in row] for row in initial_nodes.tolist()],
+    "edge_cable_ids": list(getattr(domain, "edge_cable_ids", []) or []),
+    "cable_sags":     cable_sags,
     "triangles":      None,
     "axial_forces":   [float(v) for v in axial_forces.tolist()],
     "stresses_mpa":   [float(v) for v in nodal_stresses_mpa.tolist()],
