@@ -3631,16 +3631,13 @@
             1.0;
 
         if (matType === 'cables') {
-            if (renderMode === 'cable_sag') {
-                if (originalCableGroup) {
-                    while (originalCableGroup.children.length > 0) {
-                        originalCableGroup.remove(originalCableGroup.children[0]);
-                    }
-                    originalCableGroup.visible = false;
+            // Grey pre-solve preview must never linger after a solve
+            // (monochrome / tension / sag — solved geometry only).
+            if (originalCableGroup) {
+                while (originalCableGroup.children.length > 0) {
+                    originalCableGroup.remove(originalCableGroup.children[0]);
                 }
-            } else {
-                if (originalCableGroup) originalCableGroup.visible = true;
-                renderOriginalCableReference();
+                originalCableGroup.visible = false;
             }
 
             var cableGroup = new THREE.Group();
