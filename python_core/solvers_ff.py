@@ -12,6 +12,11 @@ class ForceDensitySolver:
         self.prestress = float(prestress_force)
         self.gamma_kn_m3 = max(float(gamma_kn_m3), 0.0)
         self.point_loads = point_loads if point_loads is not None else []
+        # Optional per-edge prestress forces [N] (multi-cable networks)
+        ep = kwargs.get("edge_prestress_forces", None)
+        if ep is None and hasattr(domain, "edge_prestress_N"):
+            ep = getattr(domain, "edge_prestress_N", None)
+        self.edge_prestress_forces = ep
 
     def solve_equilibrium(self, iterations=1, invert_form=False, **kwargs):
         nodes = np.copy(self.domain.nodes).astype(float)
@@ -41,8 +46,19 @@ class ForceDensitySolver:
             dist = np.linalg.norm(nodes[u] - nodes[v])
             rest_lengths[i] = dist if dist > 1e-4 else 1.0
 
-        base_q = max(self.prestress / np.mean(rest_lengths), 10.0) if self.prestress > 0 else 10.0
-        q = np.full(num_edges, base_q, dtype=float)
+        if (
+            self.edge_prestress_forces is not None
+            and len(self.edge_prestress_forces) == num_edges
+        ):
+            ep = np.asarray(self.edge_prestress_forces, dtype=float)
+            q = np.maximum(ep / np.maximum(rest_lengths, 1e-4), 10.0)
+        else:
+            base_q = (
+                max(self.prestress / np.mean(rest_lengths), 10.0)
+                if self.prestress > 0
+                else 10.0
+            )
+            q = np.full(num_edges, base_q, dtype=float)
 
         free_map = {node_idx: pos for pos, node_idx in enumerate(free_indices)}
         fixed_map = {node_idx: pos for pos, node_idx in enumerate(fixed_indices)}
