@@ -382,6 +382,7 @@ class FormFindingDomain3D:
         nodes = []
         edges = []
         edge_prestress = []
+        edge_cable_ids = []
         fixed = set()
         support_node = {}
         # Map (cable_id, t_rounded) -> node index for shared attachments
@@ -467,6 +468,7 @@ class FormFindingDomain3D:
                     continue
                 edges.append([int(a), int(b)])
                 edge_prestress.append(prestress_N)
+                edge_cable_ids.append(cid)
 
         if not edges:
             raise ValueError("Cable network produced no edges. Check cable endpoints.")
@@ -475,6 +477,7 @@ class FormFindingDomain3D:
         self.edges = np.array(edges, dtype=int)
         self.fixed_nodes = set(fixed)
         self.edge_prestress_N = np.array(edge_prestress, dtype=float)
+        self.edge_cable_ids = list(edge_cable_ids)
         self.triangles = None
 
         # Domain extents from node cloud
