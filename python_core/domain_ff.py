@@ -291,3 +291,205 @@ class FormFindingDomain3D:
             "xmin": self.xmin, "xmax": self.xmax,
             "ymin": self.ymin, "ymax": self.ymax,
         }
+
+    def build_cable_network(self, supports, cables):
+        """
+        Build a multi-cable pin-jointed network.
+
+        supports: list of dicts with x, y, z (mm). Each becomes a fixed node.
+        cables: list of dicts:
+          {
+            "id": "C1",
+            "start": {"type": "support", "index": 0}
+                     | {"type": "on_cable", "cable_id": "C1", "t": 0.5},
+            "end":   <same>,
+            "segments": 12,
+            "prestress_N": 5000.0
+          }
+
+        Endpoints may attach to supports or to intermediate parameters t∈[0,1]
+        along other cables. Attachment points are forced as real nodes and shared
+        so cables interconnect. Populates self.nodes, self.edges, self.fixed_nodes,
+        and self.edge_prestress_N (length = num edges).
+        """
+        if not supports:
+            raise ValueError("Cable network requires at least one support point.")
+        if not cables:
+            raise ValueError("Cable network requires at least one cable definition.")
+
+        # Normalise cable ids to strings and validate references
+        cable_by_id = {}
+        for i, c in enumerate(cables):
+            cid = str(c.get("id") or f"C{i+1}")
+            if cid in cable_by_id:
+                raise ValueError(f"Duplicate cable id '{cid}'.")
+            cable_by_id[cid] = dict(c)
+            cable_by_id[cid]["id"] = cid
+
+        def _ref_key(ref):
+            rtype = str(ref.get("type", "support")).lower()
+            if rtype == "support":
+                return ("support", int(ref.get("index", 0)))
+            if rtype == "on_cable":
+                return ("on_cable", str(ref.get("cable_id", "")), round(float(ref.get("t", 0.5)), 6))
+            raise ValueError(f"Unknown joint reference type '{rtype}'.")
+
+        # Collect forced sample parameters on each cable (always include 0 and 1)
+        forced_t = {cid: {0.0, 1.0} for cid in cable_by_id}
+        for c in cable_by_id.values():
+            for end_name in ("start", "end"):
+                ref = c.get(end_name) or {}
+                if str(ref.get("type", "")).lower() == "on_cable":
+                    parent = str(ref.get("cable_id", ""))
+                    t = float(ref.get("t", 0.5))
+                    if parent not in forced_t:
+                        raise ValueError(
+                            f"Cable '{c['id']}' references unknown cable '{parent}'."
+                        )
+                    forced_t[parent].add(float(np.clip(t, 0.0, 1.0)))
+
+        # Dependency order: a cable that is only a target of on_cable can be built
+        # anytime; a cable whose endpoint is on_cable(parent) needs parent first.
+        remaining = set(cable_by_id.keys())
+        order = []
+        while remaining:
+            progress = False
+            for cid in list(remaining):
+                deps = []
+                for end_name in ("start", "end"):
+                    ref = cable_by_id[cid].get(end_name) or {}
+                    if str(ref.get("type", "")).lower() == "on_cable":
+                        deps.append(str(ref.get("cable_id", "")))
+                if all(d in order or d == cid for d in deps):
+                    # self-attachment at end is ok only after partial build — forbid pure cycle
+                    if cid in deps and not all(d == cid for d in deps):
+                        pass
+                    if any(d not in order and d != cid for d in deps):
+                        continue
+                    if any(d == cid for d in deps):
+                        raise ValueError(
+                            f"Cable '{cid}' cannot attach to itself as an endpoint dependency."
+                        )
+                    order.append(cid)
+                    remaining.remove(cid)
+                    progress = True
+            if not progress:
+                raise ValueError(
+                    "Circular cable attachment dependency. "
+                    "Ensure cables that host attachments are defined without depending on their children."
+                )
+
+        nodes = []
+        edges = []
+        edge_prestress = []
+        fixed = set()
+        support_node = {}
+        # Map (cable_id, t_rounded) -> node index for shared attachments
+        cable_t_node = {}
+
+        def _add_node(xyz, is_fixed=False):
+            idx = len(nodes)
+            nodes.append([float(xyz[0]), float(xyz[1]), float(xyz[2])])
+            if is_fixed:
+                fixed.add(idx)
+            return idx
+
+        for si, s in enumerate(supports):
+            xyz = [
+                float(s.get("x", 0.0)),
+                float(s.get("y", 0.0)),
+                float(s.get("z", 0.0)),
+            ]
+            support_node[si] = _add_node(xyz, is_fixed=True)
+
+        def _resolve_endpoint(ref, building_cid=None):
+            rtype = str(ref.get("type", "support")).lower()
+            if rtype == "support":
+                si = int(ref.get("index", 0))
+                if si not in support_node:
+                    raise ValueError(
+                        f"Support index {si} out of range (0..{len(supports)-1})."
+                    )
+                return support_node[si]
+            if rtype == "on_cable":
+                parent = str(ref.get("cable_id", ""))
+                t = float(np.clip(float(ref.get("t", 0.5)), 0.0, 1.0))
+                key = (parent, round(t, 6))
+                if key not in cable_t_node:
+                    raise ValueError(
+                        f"Attachment on cable '{parent}' at t={t} is not available. "
+                        "Build host cables before dependent cables."
+                    )
+                return cable_t_node[key]
+            raise ValueError(f"Unknown endpoint type '{rtype}'.")
+
+        for cid in order:
+            c = cable_by_id[cid]
+            segs = max(int(c.get("segments", self.nx) or self.nx), 1)
+            prestress_N = float(c.get("prestress_N", c.get("prestress", 0.0)) or 0.0)
+            start_ref = c.get("start") or {"type": "support", "index": 0}
+            end_ref = c.get("end") or {"type": "support", "index": min(1, len(supports) - 1)}
+
+            # Sample parameters: uniform segments ∪ forced attachment ts on this cable
+            t_set = set(float(t) for t in forced_t[cid])
+            for k in range(segs + 1):
+                t_set.add(k / float(segs))
+            t_samples = sorted(t_set)
+
+            # Endpoint coordinates from already-resolved nodes or supports
+            # For start/end that are on_cable, node already exists.
+            # For support, node exists.
+            n_start = _resolve_endpoint(start_ref, cid)
+            n_end = _resolve_endpoint(end_ref, cid)
+            p0 = np.array(nodes[n_start], dtype=float)
+            p1 = np.array(nodes[n_end], dtype=float)
+
+            # Create / reuse nodes along the cable
+            node_along = []
+            for t in t_samples:
+                key = (cid, round(t, 6))
+                if abs(t) < 1e-9:
+                    node_along.append(n_start)
+                    cable_t_node[key] = n_start
+                elif abs(t - 1.0) < 1e-9:
+                    node_along.append(n_end)
+                    cable_t_node[key] = n_end
+                elif key in cable_t_node:
+                    node_along.append(cable_t_node[key])
+                else:
+                    xyz = (1.0 - t) * p0 + t * p1
+                    ni = _add_node(xyz, is_fixed=False)
+                    cable_t_node[key] = ni
+                    node_along.append(ni)
+
+            for a, b in zip(node_along[:-1], node_along[1:]):
+                if a == b:
+                    continue
+                edges.append([int(a), int(b)])
+                edge_prestress.append(prestress_N)
+
+        if not edges:
+            raise ValueError("Cable network produced no edges. Check cable endpoints.")
+
+        self.nodes = np.array(nodes, dtype=float)
+        self.edges = np.array(edges, dtype=int)
+        self.fixed_nodes = set(fixed)
+        self.edge_prestress_N = np.array(edge_prestress, dtype=float)
+        self.triangles = None
+
+        # Domain extents from node cloud
+        self.xmin = float(np.min(self.nodes[:, 0]))
+        self.xmax = float(np.max(self.nodes[:, 0]))
+        self.ymin = float(np.min(self.nodes[:, 1]))
+        self.ymax = float(np.max(self.nodes[:, 1]))
+        self.Lx = max(self.xmax - self.xmin, 1.0)
+        self.Ly = max(self.ymax - self.ymin, 1.0)
+        self.nx = max(len(edges), 1)
+        self.ny = 1
+        self.dx = self.Lx / max(self.nx, 1)
+        self.dy = self.Ly / max(self.ny, 1)
+        self._x_lin = np.array([self.xmin, self.xmax])
+        self._y_lin = np.array([self.ymin, self.ymax])
+        self.cable_t_node = cable_t_node
+        self.support_node_map = support_node
+
