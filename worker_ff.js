@@ -494,8 +494,14 @@ equilibrium_nodes, axial_forces, reactions, diagnostics = solver.solve_equilibri
 )
 
 displacement_vecs  = equilibrium_nodes - np.copy(domain.nodes).astype(float)
+deflections_ux_mm = displacement_vecs[:, 0]
+deflections_uy_mm = displacement_vecs[:, 1]
+deflections_uz_mm = displacement_vecs[:, 2]
 deflections_mm     = np.linalg.norm(displacement_vecs, axis=1)
-u_max              = float(np.max(deflections_mm)) if len(deflections_mm) > 0 else 0.0
+u_max             = float(np.max(deflections_mm)) if len(deflections_mm) > 0 else 0.0
+u_max_x           = float(np.max(np.abs(deflections_ux_mm))) if len(deflections_ux_mm) > 0 else 0.0
+u_max_y           = float(np.max(np.abs(deflections_uy_mm))) if len(deflections_uy_mm) > 0 else 0.0
+u_max_z           = float(np.max(np.abs(deflections_uz_mm))) if len(deflections_uz_mm) > 0 else 0.0
 element_stresses   = axial_forces / max(area_mm2, 1e-4)
 num_nodes = len(equilibrium_nodes)
 nodal_stresses = np.zeros(num_nodes, dtype=float)
@@ -524,7 +530,13 @@ json.dumps({
     "triangles":      triangles_in,
     "axial_forces":   [float(v) for v in axial_forces.tolist()],
     "stresses_mpa":   [float(v) for v in nodal_stresses.tolist()],
-    "deflections_mm": [float(v) for v in deflections_mm.tolist()],
+    "deflections_mm":     [float(v) for v in deflections_mm.tolist()],
+    "deflections_ux_mm":  [float(v) for v in deflections_ux_mm.tolist()],
+    "deflections_uy_mm":  [float(v) for v in deflections_uy_mm.tolist()],
+    "deflections_uz_mm":  [float(v) for v in deflections_uz_mm.tolist()],
+    "u_max_x":            round(u_max_x, 3),
+    "u_max_y":            round(u_max_y, 3),
+    "u_max_z":            round(u_max_z, 3),
     "sigma_max_tens": round(float(np.max(nodal_stresses)), 3),
     "sigma_max_comp": round(float(np.min(nodal_stresses)), 3),
     "u_max":          round(u_max, 3),
@@ -756,8 +768,14 @@ equilibrium_nodes, axial_forces, reactions, diagnostics = solver.solve_equilibri
 )
 
 displacement_vecs = equilibrium_nodes - initial_nodes
+deflections_ux_mm = displacement_vecs[:, 0]
+deflections_uy_mm = displacement_vecs[:, 1]
+deflections_uz_mm = displacement_vecs[:, 2]
 deflections_mm = np.linalg.norm(displacement_vecs, axis=1)
 u_max = float(np.max(deflections_mm)) if len(deflections_mm) > 0 else 0.0
+u_max_x = float(np.max(np.abs(deflections_ux_mm))) if len(deflections_ux_mm) > 0 else 0.0
+u_max_y = float(np.max(np.abs(deflections_uy_mm))) if len(deflections_uy_mm) > 0 else 0.0
+u_max_z = float(np.max(np.abs(deflections_uz_mm))) if len(deflections_uz_mm) > 0 else 0.0
 
 element_stresses_mpa = axial_forces / max(area_mm2, 1e-4)
 num_nodes = len(equilibrium_nodes)
