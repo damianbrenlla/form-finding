@@ -1239,6 +1239,8 @@
     var axesScene, axesCamera, axesGroup;
     var currentVertices = [], currentFaces = [], currentForcesN = [];
     var currentStressesMPa = [], currentDeflectionsMM = [];
+    var currentDeflectionsUxMM = [], currentDeflectionsUyMM = [], currentDeflectionsUzMM = [];
+    var currentUMaxX = 0, currentUMaxY = 0, currentUMaxZ = 0;
     var currentCableSags = [];
     var currentGlobalMaxSag = null;
     var currentInitialNodes = [];
@@ -1731,9 +1733,7 @@
             (mode === 'ec3_stress' && currentVertices.length > 0)
                 ? 'flex' : 'none';
 
-        document.getElementById('cable_tension_div').style.display =
-            (mode === 'cable_tension' && matType === 'cables')
-                ? 'flex' : 'none';
+        document.getElementById('cable_tension_div').style.display = 'none';
 
         compGroup.style.display =
             ['cables', 'membrane'].includes(matType) ? 'none' : 'block';
@@ -1764,20 +1764,26 @@
             document.getElementById('lbl-050').innerText = `+${(maxTens * 0.50).toFixed(2)} MPa`;
             document.getElementById('lbl-025').innerText = `+${(maxTens * 0.25).toFixed(2)} MPa`;
             document.getElementById('lbl-000').innerText = "0.00 MPa";
-        } else if (mode === 'deflection' && currentVertices.length > 0) {
-            legend.style.display = 'flex';
-            document.getElementById('legend-title').innerText = "Displacement (mm)";
-
-            var maxD = Math.max(...currentDeflectionsMM, 1e-3);
-
-            document.getElementById('lbl-100').innerText = `${maxD.toFixed(1)} mm`;
-            document.getElementById('lbl-075').innerText = `${(maxD * 0.75).toFixed(1)} mm`;
-            document.getElementById('lbl-050').innerText = `${(maxD * 0.50).toFixed(1)} mm`;
-            document.getElementById('lbl-025').innerText = `${(maxD * 0.25).toFixed(1)} mm`;
-            document.getElementById('lbl-000').innerText = "0.0 mm";
+        } else if (mode === 'displacement_ux' && currentVertices.length > 0) {
+            updateDisplacementLegend('Ux', currentUMaxX);
+        } else if (mode === 'displacement_uy' && currentVertices.length > 0) {
+            updateDisplacementLegend('Uy', currentUMaxY);
+        } else if (mode === 'displacement_uz' && currentVertices.length > 0) {
+            updateDisplacementLegend('Uz', currentUMaxZ);
         } else {
             legend.style.display = 'none';
         }
+    }
+
+    function updateDisplacementLegend(component, maxAbs) {
+        legend.style.display = 'flex';
+        document.getElementById('legend-title').innerText = 'Max |' + component + '|';
+        var maxD = Math.max(Math.abs(Number(maxAbs) || 0), 1e-6);
+        document.getElementById('lbl-100').innerText = maxD.toFixed(1) + ' mm';
+        document.getElementById('lbl-075').innerText = (maxD * 0.75).toFixed(1) + ' mm';
+        document.getElementById('lbl-050').innerText = (maxD * 0.50).toFixed(1) + ' mm';
+        document.getElementById('lbl-025').innerText = (maxD * 0.25).toFixed(1) + ' mm';
+        document.getElementById('lbl-000').innerText = '0.0 mm';
     }
 
     function onStressSliderChange() {
@@ -1845,24 +1851,22 @@
             var domainSelect = document.getElementById('domain_mode');
             if (domainSelect) domainSelect.value = 'rectangular';
 
-            var opt1 = document.createElement('option');
-            opt1.value = "grey";
-            opt1.innerText = "Monochrome Studio Grey (50%)";
-            renderSelect.appendChild(opt1);
-
-            var opt2 = document.createElement('option');
-            opt2.value = "cable_sag";
-            opt2.innerText = "Maximum Sag Drop-Line Indicator";
-            renderSelect.appendChild(opt2);
-
-            var opt3 = document.createElement('option');
-            opt3.value = "cable_tension";
-            opt3.innerText = "Tension Color Map (kN)";
-            renderSelect.appendChild(opt3);
+            [
+                ["grey", "Monochrome Studio Grey (50%)"],
+                ["displacement_ux", "Displacement Map Ux"],
+                ["displacement_uy", "Displacement Map Uy"],
+                ["displacement_uz", "Displacement Map Uz"],
+                ["ec3_stress", "Stress Map (Tension)"]
+            ].forEach(function(item) {
+                var opt = document.createElement('option');
+                opt.value = item[0];
+                opt.innerText = item[1];
+                renderSelect.appendChild(opt);
+            });
 
             renderSelect.value =
-                ["grey", "cable_sag", "cable_tension"].includes(currentMode)
-                    ? currentMode : "cable_sag";
+                ["grey", "displacement_ux", "displacement_uy", "displacement_uz", "ec3_stress"].includes(currentMode)
+                    ? currentMode : "grey";
         } else if (matType === 'membrane') {
             lineSupportContainer.style.display = 'none';
             cutPlanesContainer.style.display = 'block';
@@ -1878,24 +1882,22 @@
 
             if (domainModeContainer) domainModeContainer.style.display = '';
 
-            var opt1 = document.createElement('option');
-            opt1.value = "ec3_stress";
-            opt1.innerText = "Stress Map (Tension)";
-            renderSelect.appendChild(opt1);
-
-            var opt2 = document.createElement('option');
-            opt2.value = "grey";
-            opt2.innerText = "Monochrome Studio Grey (50%)";
-            renderSelect.appendChild(opt2);
-
-            var opt3 = document.createElement('option');
-            opt3.value = "deflection";
-            opt3.innerText = "Displacement Map (Deflection mm)";
-            renderSelect.appendChild(opt3);
+            [
+                ["grey", "Monochrome Studio Grey (50%)"],
+                ["displacement_ux", "Displacement Map Ux"],
+                ["displacement_uy", "Displacement Map Uy"],
+                ["displacement_uz", "Displacement Map Uz"],
+                ["ec3_stress", "Stress Map (Tension)"]
+            ].forEach(function(item) {
+                var opt = document.createElement('option');
+                opt.value = item[0];
+                opt.innerText = item[1];
+                renderSelect.appendChild(opt);
+            });
 
             renderSelect.value =
-                ["ec3_stress", "grey", "deflection"].includes(currentMode)
-                    ? currentMode : "ec3_stress";
+                ["grey", "displacement_ux", "displacement_uy", "displacement_uz", "ec3_stress"].includes(currentMode)
+                    ? currentMode : "grey";
         }
 
         document.getElementById('sec_cable_div').style.display =
@@ -3447,6 +3449,12 @@
             currentForcesN = data.data.axial_forces || [];
             currentStressesMPa = data.data.stresses_mpa;
             currentDeflectionsMM = data.data.deflections_mm || [];
+            currentDeflectionsUxMM = data.data.deflections_ux_mm || [];
+            currentDeflectionsUyMM = data.data.deflections_uy_mm || [];
+            currentDeflectionsUzMM = data.data.deflections_uz_mm || [];
+            currentUMaxX = Number(data.data.u_max_x || 0);
+            currentUMaxY = Number(data.data.u_max_y || 0);
+            currentUMaxZ = Number(data.data.u_max_z || 0);
             currentCableSags = data.data.cable_sags || [];
             currentGlobalMaxSag = data.data.global_max_sag || null;
             currentInitialNodes = data.data.initial_nodes || [];
@@ -3778,12 +3786,40 @@
 
                 var curve = new THREE.LineCurve3(p1, p2);
                 var tubeGeo = new THREE.TubeGeometry(curve, 1, radius, 8, false);
-                var matColor = new THREE.Color(0x333333);
+                var matColor = new THREE.Color(0x808080);
 
-                if (renderMode === 'cable_tension' && currentForcesN.length) {
-                    var forceKN = Math.abs(currentForcesN[idx]) / 1000.0;
-                    var norm = Math.min(forceKN / maxTensionFilterKN, 1.0);
-                    matColor.setHSL((1.0 - norm) * 0.66, 1.0, 0.45);
+                if (renderMode === 'ec3_stress' && currentStressesMPa.length) {
+                var s = currentStressesMPa[idx] || 0.0;
+
+                if (s <= activeMaxTens) {
+                    var norm = Math.min(Math.max(s / activeMaxTens, 0.0), 1.0);
+                    c.setHSL((1.0 - norm) * 0.33, 0.85, 0.45);
+                }
+            } else if (renderMode === 'displacement_ux' && currentDeflectionsUxMM.length) {
+                var ux = currentDeflectionsUxMM[idx] || 0.0;
+                var norm = Math.min(Math.abs(ux) / Math.max(Math.abs(currentUMaxX), 1e-6), 1.0);
+                c.setHSL((1.0 - norm) * 0.66, 0.85, 0.45);
+            } else if (renderMode === 'displacement_uy' && currentDeflectionsUyMM.length) {
+                var uy = currentDeflectionsUyMM[idx] || 0.0;
+                var norm = Math.min(Math.abs(uy) / Math.max(Math.abs(currentUMaxY), 1e-6), 1.0);
+                c.setHSL((1.0 - norm) * 0.66, 0.85, 0.45);
+            } else if (renderMode === 'displacement_uz' && currentDeflectionsUzMM.length) {
+                var uz = currentDeflectionsUzMM[idx] || 0.0;
+                var norm = Math.min(Math.abs(uz) / Math.max(Math.abs(currentUMaxZ), 1e-6), 1.0);
+                c.setHSL((1.0 - norm) * 0.66, 0.85, 0.45);
+            }
+                } else if (renderMode === 'displacement_ux' && currentDeflectionsUxMM.length) {
+                    var ux = currentDeflectionsUxMM[idx] || 0.0;
+                    var normUx = Math.min(Math.abs(ux) / Math.max(Math.abs(currentUMaxX), 1e-6), 1.0);
+                    matColor.setHSL((1.0 - normUx) * 0.66, 0.85, 0.45);
+                } else if (renderMode === 'displacement_uy' && currentDeflectionsUyMM.length) {
+                    var uy = currentDeflectionsUyMM[idx] || 0.0;
+                    var normUy = Math.min(Math.abs(uy) / Math.max(Math.abs(currentUMaxY), 1e-6), 1.0);
+                    matColor.setHSL((1.0 - normUy) * 0.66, 0.85, 0.45);
+                } else if (renderMode === 'displacement_uz' && currentDeflectionsUzMM.length) {
+                    var uz = currentDeflectionsUzMM[idx] || 0.0;
+                    var normUz = Math.min(Math.abs(uz) / Math.max(Math.abs(currentUMaxZ), 1e-6), 1.0);
+                    matColor.setHSL((1.0 - normUz) * 0.66, 0.85, 0.45);
                 }
 
                 var tubeMat = new THREE.MeshStandardMaterial({
@@ -3894,7 +3930,7 @@
             clipShadows: true
         };
 
-        if (['ec3_stress', 'deflection'].includes(renderMode)) {
+        if (['ec3_stress', 'displacement_ux', 'displacement_uy', 'displacement_uz'].includes(renderMode)) {
             matOptions.vertexColors = true;
             mesh = new THREE.Mesh(
                 surfaceGeo,
