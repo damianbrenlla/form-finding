@@ -3779,21 +3779,23 @@
                 var matColor = new THREE.Color(0x808080);
 
                 if (renderMode === 'ec3_stress' && currentStressesMPa.length) {
-                    var s = currentStressesMPa[idx] || 0.0;
+                    var s1 = currentStressesMPa[edge[0]] || 0.0;
+                    var s2 = currentStressesMPa[edge[1]] || 0.0;
+                    var s = 0.5 * (s1 + s2);
                     if (s <= activeMaxTens) {
                         var norm = Math.min(Math.max(s / activeMaxTens, 0.0), 1.0);
                         matColor.setHSL((1.0 - norm) * 0.33, 0.85, 0.45);
                     }
                 } else if (renderMode === 'displacement_ux' && currentDeflectionsUxMM.length) {
-                    var ux = currentDeflectionsUxMM[idx] || 0.0;
+                    var ux = 0.5 * ((currentDeflectionsUxMM[edge[0]] || 0.0) + (currentDeflectionsUxMM[edge[1]] || 0.0));
                     var normUx = Math.min(Math.abs(ux) / Math.max(Math.abs(currentUMaxX), 1e-6), 1.0);
                     matColor.setHSL((1.0 - normUx) * 0.66, 0.85, 0.45);
                 } else if (renderMode === 'displacement_uy' && currentDeflectionsUyMM.length) {
-                    var uy = currentDeflectionsUyMM[idx] || 0.0;
+                    var uy = 0.5 * ((currentDeflectionsUyMM[edge[0]] || 0.0) + (currentDeflectionsUyMM[edge[1]] || 0.0));
                     var normUy = Math.min(Math.abs(uy) / Math.max(Math.abs(currentUMaxY), 1e-6), 1.0);
                     matColor.setHSL((1.0 - normUy) * 0.66, 0.85, 0.45);
                 } else if (renderMode === 'displacement_uz' && currentDeflectionsUzMM.length) {
-                    var uz = currentDeflectionsUzMM[idx] || 0.0;
+                    var uz = 0.5 * ((currentDeflectionsUzMM[edge[0]] || 0.0) + (currentDeflectionsUzMM[edge[1]] || 0.0));
                     var normUz = Math.min(Math.abs(uz) / Math.max(Math.abs(currentUMaxZ), 1e-6), 1.0);
                     matColor.setHSL((1.0 - normUz) * 0.66, 0.85, 0.45);
                 }
