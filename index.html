@@ -3740,14 +3740,6 @@
         var renderMode = document.getElementById('render_mode').value;
         var matType = document.getElementById('mat_type').value;
 
-        if (renderMode === 'cable_sag' && matType === 'cables') {
-            renderCableSagIndicator();
-        }
-
-        var maxTensionFilterKN =
-            parseFloat(document.getElementById('tension_threshold_slider').value) ||
-            100.0;
-
         var activeMaxTens =
             parseFloat(document.getElementById('stress_tens_slider').value) ||
             1.0;
@@ -3833,39 +3825,28 @@
         }
 
         if (originalCableGroup) {
-                while (originalCableGroup.children.length > 0) {
-                    originalCableGroup.remove(originalCableGroup.children[0]);
-                }
-                originalCableGroup.visible = false;
+            while (originalCableGroup.children.length > 0) {
+                originalCableGroup.remove(originalCableGroup.children[0]);
             }
+        }
 
-            var cableGroup = new THREE.Group();
-            var d = parseFloat(document.getElementById('sec_cable_d').value) || 24.0;
-            var radius = Math.max(d / 2.0, 10.0);
+        var nx = currentNxActual !== null
+            ? currentNxActual
+            : parseInt(document.getElementById('nx').value) || 36;
 
-            var sagById = {};
-            (currentCableSags || []).forEach(function(cs) {
-                if (cs && cs.id != null) sagById[String(cs.id)] = cs;
-            });
+        var ny = currentNyActual !== null
+            ? currentNyActual
+            : parseInt(document.getElementById('ny').value) || 12;
 
-            currentFaces.forEach(function(edge, idx) {
-                var p1 = new THREE.Vector3(
-                    currentVertices[edge[0]][0],
-                    currentVertices[edge[0]][2],
-                    currentVertices[edge[0]][1]
-                );
+        var surfaceGeo = new THREE.BufferGeometry();
+        var positions = [], colors = [], indices = [];
 
-                var p2 = new THREE.Vector3(
-                    currentVertices[edge[1]][0],
-                    currentVertices[edge[1]][2],
-                    currentVertices[edge[1]][1]
-                );
+        currentVertices.forEach(function(v, idx) {
+            positions.push(v[0], v[2], v[1]);
 
-                var curve = new THREE.LineCurve3(p1, p2);
-                var tubeGeo = new THREE.TubeGeometry(curve, 1, radius, 8, false);
-                var matColor = new THREE.Color(0x808080);
+            var c = new THREE.Color(0x808080);
 
-                if (renderMode === 'ec3_stress' && currentStressesMPa.length) {
+            if (renderMode === 'ec3_stress' && currentStressesMPa.length) {
                 var s = currentStressesMPa[idx] || 0.0;
 
                 if (s <= activeMaxTens) {
@@ -3874,16 +3855,16 @@
                 }
             } else if (renderMode === 'displacement_ux' && currentDeflectionsUxMM.length) {
                 var ux = currentDeflectionsUxMM[idx] || 0.0;
-                var norm = Math.min(Math.abs(ux) / Math.max(Math.abs(currentUMaxX), 1e-6), 1.0);
-                c.setHSL((1.0 - norm) * 0.66, 0.85, 0.45);
+                var normUx = Math.min(Math.abs(ux) / Math.max(Math.abs(currentUMaxX), 1e-6), 1.0);
+                c.setHSL((1.0 - normUx) * 0.66, 0.85, 0.45);
             } else if (renderMode === 'displacement_uy' && currentDeflectionsUyMM.length) {
                 var uy = currentDeflectionsUyMM[idx] || 0.0;
-                var norm = Math.min(Math.abs(uy) / Math.max(Math.abs(currentUMaxY), 1e-6), 1.0);
-                c.setHSL((1.0 - norm) * 0.66, 0.85, 0.45);
+                var normUy = Math.min(Math.abs(uy) / Math.max(Math.abs(currentUMaxY), 1e-6), 1.0);
+                c.setHSL((1.0 - normUy) * 0.66, 0.85, 0.45);
             } else if (renderMode === 'displacement_uz' && currentDeflectionsUzMM.length) {
                 var uz = currentDeflectionsUzMM[idx] || 0.0;
-                var norm = Math.min(Math.abs(uz) / Math.max(Math.abs(currentUMaxZ), 1e-6), 1.0);
-                c.setHSL((1.0 - norm) * 0.66, 0.85, 0.45);
+                var normUz = Math.min(Math.abs(uz) / Math.max(Math.abs(currentUMaxZ), 1e-6), 1.0);
+                c.setHSL((1.0 - normUz) * 0.66, 0.85, 0.45);
             }
 
             colors.push(c.r, c.g, c.b);
@@ -3901,11 +3882,11 @@
 
                     var a = row1 + j;
                     var b = row2 + j;
-                    var c = row2 + j + 1;
-                    var d = row1 + j + 1;
+                    var cc = row2 + j + 1;
+                    var dd = row1 + j + 1;
 
-                    indices.push(a, b, d);
-                    indices.push(b, c, d);
+                    indices.push(a, b, dd);
+                    indices.push(b, cc, dd);
                 }
             }
         }
@@ -3939,7 +3920,6 @@
                 new THREE.MeshStandardMaterial(matOptions)
             );
         } else {
-            // Match dbsw-topology-engine Monochrome Studio Grey (50%): 0x808080
             matOptions.color = 0x808080;
             matOptions.roughness = 0.18;
             matOptions.metalness = 0.65;
