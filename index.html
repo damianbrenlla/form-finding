@@ -453,8 +453,6 @@
             height: 130px;
             background: linear-gradient(
                 to top,
-                hsl(240, 85%, 45%),
-                hsl(180, 85%, 45%),
                 hsl(120, 85%, 45%),
                 hsl(60, 85%, 45%),
                 hsl(0, 85%, 45%)
@@ -1252,7 +1250,7 @@
     var reactionGroup = null, sagIndicatorGroup = null, originalCableGroup = null;
     var axesScene, axesCamera, axesGroup;
     var currentVertices = [], currentFaces = [], currentForcesN = [];
-    var currentStressesMPa = [], currentDeflectionsMM = [];
+    var currentStressesMPa = [], currentElementStressesMPa = [], currentDeflectionsMM = [];
     var currentDeflectionsUxMM = [], currentDeflectionsUyMM = [], currentDeflectionsUzMM = [];
     var currentUMaxX = 0, currentUMaxY = 0, currentUMaxZ = 0;
     var currentCableSags = [];
@@ -1782,7 +1780,11 @@
             (mode === 'ec3_stress' && currentVertices.length > 0)
                 ? 'flex' : 'none';
 
-        document.getElementById('cable_tension_div').style.display = 'none';
+        document.getElementById('cable_tension_div').style.display =
+            (mode === 'cable_tension' && matType === 'cables' && currentVertices.length > 0)
+                ? 'block' : 'none';
+
+        setLegendColourRamp(mode);
 
         compGroup.style.display =
             ['cables', 'membrane'].includes(matType) ? 'none' : 'block';
@@ -1802,7 +1804,7 @@
             document.getElementById('lbl-000').innerText = "0.01 kN";
         } else if (mode === 'ec3_stress' && currentVertices.length > 0) {
             legend.style.display = 'flex';
-            document.getElementById('legend-title').innerText = "Tensile Stress (MPa)";
+            document.getElementById('legend-title').innerText = matType === 'cables' ? "Cable Axial Stress (MPa)" : "Tensile Stress (MPa)";
 
             var maxTens =
                 parseFloat(document.getElementById('stress_tens_slider').value) ||
@@ -1821,6 +1823,18 @@
             updateDisplacementLegend('Uz', currentUMaxZ);
         } else {
             legend.style.display = 'none';
+        }
+    }
+
+    function setLegendColourRamp(mode) {
+        var bar = document.getElementById('legend-bar');
+        if (!bar) return;
+        // Stress and force use the exact green -> yellow -> red ramp used by
+        // the cable element renderer. Displacement uses blue -> red.
+        if (mode === 'displacement_ux' || mode === 'displacement_uy' || mode === 'displacement_uz') {
+            bar.style.background = 'linear-gradient(to top, hsl(240,85%,45%), hsl(180,85%,45%), hsl(120,85%,45%), hsl(60,85%,45%), hsl(0,85%,45%))';
+        } else {
+            bar.style.background = 'linear-gradient(to top, hsl(120,85%,45%), hsl(60,85%,45%), hsl(0,85%,45%))';
         }
     }
 
@@ -1905,7 +1919,8 @@
                 ["displacement_ux", "Displacement Map Ux"],
                 ["displacement_uy", "Displacement Map Uy"],
                 ["displacement_uz", "Displacement Map Uz"],
-                ["ec3_stress", "Stress Map (Tension)"]
+                ["cable_tension", "Axial Force Map (kN)"],
+                ["ec3_stress", "Stress Map (MPa)"]
             ].forEach(function(item) {
                 var opt = document.createElement('option');
                 opt.value = item[0];
@@ -1914,7 +1929,7 @@
             });
 
             renderSelect.value =
-                ["grey", "displacement_ux", "displacement_uy", "displacement_uz", "ec3_stress"].includes(currentMode)
+                ["grey", "displacement_ux", "displacement_uy", "displacement_uz", "cable_tension", "ec3_stress"].includes(currentMode)
                     ? currentMode : "grey";
         } else if (matType === 'membrane') {
             lineSupportContainer.style.display = 'none';
@@ -3527,7 +3542,8 @@
 
             currentDomainMode = data.data.domain_mode || "rectangular";
             currentForcesN = data.data.axial_forces || [];
-            currentStressesMPa = data.data.stresses_mpa;
+            currentStressesMPa = data.data.stresses_mpa || [];
+            currentElementStressesMPa = data.data.element_stresses_mpa || [];
             currentDeflectionsMM = data.data.deflections_mm || [];
             currentDeflectionsUxMM = data.data.deflections_ux_mm || [];
             currentDeflectionsUyMM = data.data.deflections_uy_mm || [];
@@ -3548,6 +3564,20 @@
                 typeof data.data.ny_actual === 'number'
                     ? data.data.ny_actual : null;
 
+            if (document.getElementById('mat_type').value === 'cables') {
+                var maxCableStress = currentElementStressesMPa.length
+                    ? Math.max.apply(null, currentElementStressesMPa.map(function(v) { return Math.max(0, Number(v) || 0); }))
+                    : 0;
+                var stressSlider = document.getElementById('stress_tens_slider');
+                if (maxCableStress > 0) {
+                    var stressDisplayMax = Math.max(maxCableStress * 1.05, 0.01);
+                    stressSlider.max = stressDisplayMax.toFixed(2);
+                    stressSlider.step = Math.max(stressDisplayMax / 500, 0.01).toFixed(3);
+                    stressSlider.value = stressDisplayMax.toFixed(2);
+                    document.getElementById('lbl_tens_val').innerText = '+' + stressDisplayMax.toFixed(2) + ' MPa';
+                }
+            }
+
             if (currentForcesN.length) {
                 var maxForceKN = Math.max(
                     ...currentForcesN.map(function(f) { return Math.abs(f); })
@@ -3556,7 +3586,8 @@
                 var tensionSlider =
                     document.getElementById('tension_threshold_slider');
 
-                tensionSlider.max = Math.max(maxForceKN, 1.0).toFixed(1);
+                tensionSlider.max = Math.max(maxForceKN * 1.05, 0.1).toFixed(1);
+                tensionSlider.step = Math.max(Number(tensionSlider.max) / 500, 0.01).toFixed(2);
                 tensionSlider.value = tensionSlider.max;
 
                 document.getElementById('lbl_tension_range').innerText =
@@ -3733,6 +3764,7 @@
         currentVertices = [];
         currentFaces = [];
         currentStressesMPa = [];
+        currentElementStressesMPa = [];
         currentDeflectionsMM = [];
         currentForcesN = [];
         currentTriangles = null;
@@ -3871,14 +3903,17 @@
                 var tubeGeo = new THREE.TubeGeometry(curve, 1, radius, 8, false);
                 var matColor = new THREE.Color(0x808080);
 
-                if (renderMode === 'ec3_stress' && currentStressesMPa.length) {
-                    var s1 = currentStressesMPa[edge[0]] || 0.0;
-                    var s2 = currentStressesMPa[edge[1]] || 0.0;
-                    var s = 0.5 * (s1 + s2);
-                    if (s <= activeMaxTens) {
-                        var norm = Math.min(Math.max(s / activeMaxTens, 0.0), 1.0);
-                        matColor.setHSL((1.0 - norm) * 0.33, 0.85, 0.45);
-                    }
+                if (renderMode === 'ec3_stress' && currentElementStressesMPa.length) {
+                    // Cable stress is an element result: never average it across
+                    // nodes shared by different cables.
+                    var stressMPa = Math.max(0, Number(currentElementStressesMPa[idx]) || 0);
+                    var stressNorm = Math.min(Math.max(stressMPa / Math.max(activeMaxTens, 1e-9), 0.0), 1.0);
+                    matColor.setHSL((1.0 - stressNorm) * 0.33, 0.85, 0.45);
+                } else if (renderMode === 'cable_tension' && currentForcesN.length) {
+                    var forceKN = Math.max(0, Number(currentForcesN[idx]) || 0) / 1000.0;
+                    var forceMax = Math.max(parseFloat(document.getElementById('tension_threshold_slider').value) || 0.1, 1e-9);
+                    var forceNorm = Math.min(Math.max(forceKN / forceMax, 0.0), 1.0);
+                    matColor.setHSL((1.0 - forceNorm) * 0.33, 0.85, 0.45);
                 } else if (renderMode === 'displacement_ux' && currentDeflectionsUxMM.length) {
                     var ux = 0.5 * ((currentDeflectionsUxMM[edge[0]] || 0.0) + (currentDeflectionsUxMM[edge[1]] || 0.0));
                     var normUx = Math.min(Math.abs(ux) / Math.max(Math.abs(currentUMaxX), 1e-6), 1.0);
