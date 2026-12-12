@@ -486,7 +486,9 @@ solver = FormFindingSolverFactory.create(
     prestress_warp_N_mm    = prestress_warp_N_mm,
     prestress_weft_N_mm    = prestress_weft_N_mm,
     edge_cable_prestress_N = edge_cable_prestress_N,
-    point_loads            = payload.get("loads", [])
+    point_loads            = payload.get("loads", []),
+    cable_analysis_mode    = payload.get("cable_analysis_mode", "nonlinear"),
+    max_load_projection_mm = float(payload.get("max_load_projection_mm", 1000.0))
 )
 
 equilibrium_nodes, axial_forces, reactions, diagnostics = solver.solve_equilibrium(
@@ -759,7 +761,9 @@ solver = FormFindingSolverFactory.create(
     prestress_warp_N_mm    = prestress_warp_N_mm,
     prestress_weft_N_mm    = prestress_weft_N_mm,
     edge_cable_prestress_N = edge_cable_prestress_N,
-    point_loads            = payload.get("loads", [])
+    point_loads            = payload.get("loads", []),
+    cable_analysis_mode    = payload.get("cable_analysis_mode", "nonlinear"),
+    max_load_projection_mm = float(payload.get("max_load_projection_mm", 1000.0))
 )
 
 equilibrium_nodes, axial_forces, reactions, diagnostics = solver.solve_equilibrium(
