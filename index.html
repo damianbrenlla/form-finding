@@ -705,11 +705,13 @@
         <label>Cable Diameter d (mm)</label>
         <input type="number" id="sec_cable_d" value="24.0">
         <label style="margin-top:10px;">Cable analysis formulation</label>
-        <select id="cable_analysis_mode">
+        <select id="cable_analysis_mode" onchange="updateCableAnalysisUI()">
             <option value="nonlinear" selected>Nonlinear elastic (tension-only)</option>
             <option value="fdm">Force Density Method (form-finding)</option>
         </select>
-        <small style="display:block; margin-top:5px; color:#777; line-height:1.4;">Nonlinear elastic analysis uses E·A, cable extension and slackening. FDM prescribes force density and finds a form; it does not calculate elastic extension.</small>
+        <p id="cable_analysis_help" style="font-size:0.65rem; color:#777; margin:5px 0 0 0; line-height:1.35;">
+            <b>Nonlinear elastic:</b> solves the deformed cable geometry iteratively using its axial stiffness (E·A). Segment forces increase or decrease with elastic extension; slack segments carry no compression. Use this formulation to assess load response, sag, elongation, cable tension and support reactions.
+        </p>
     </div>
 
     <div id="sec_fabric_div" class="control-group">
@@ -899,10 +901,10 @@
     <div class="section-header">Loading &amp; Prestress Definition</div>
 
     <div id="prestress_container" class="control-group" style="display: none;">
-        <label>Default Cable Prestress Force (N)</label>
+        <label>Default Cable Prestress P₀ (N)</label>
         <input type="number" id="prestress" value="5000">
         <p style="font-size: 0.68rem; color: #888888; margin: 4px 0 0 0; line-height: 1.3;">
-            Used as the default prestress when adding a new cable row. Each cable can override this in the table below.
+            Template value used only when a new cable row is created. Existing cables use their own P₀ value in the Cable Network table.
         </p>
     </div>
 
@@ -928,14 +930,14 @@
                     <th>Start</th>
                     <th>End</th>
                     <th>Segs</th>
-                    <th>P (N)</th>
+                    <th>P₀ (N)</th>
                     <th></th>
                 </tr>
             </thead>
             <tbody id="cable_table_body"></tbody>
         </table>
         <p style="font-size: 0.65rem; color: #888888; margin: 4px 0 0 0; line-height: 1.3;">
-            <b>S</b> = support ID (S0, S1…). <b>C</b> = attachment on another cable; <b>t</b> (0–1) appears only for C. Host cables must not depend on cables that attach to them.
+            <b>P₀</b> is the initial axial prestress for that cable and overrides the default value above. <b>S</b> = support ID (S0, S1…). <b>C</b> = attachment on another cable; <b>t</b> (0–1) appears only for C. Host cables must not depend on cables that attach to them.
         </p>
     </div>
 
@@ -1952,6 +1954,8 @@
 
         document.getElementById('sec_fabric_div').style.display =
             matType === 'membrane' ? 'flex' : 'none';
+        updateExecuteButtonLabel();
+        updateCableAnalysisUI();
 
         var btnAddLoad = document.getElementById('btn_add_load');
         var btnClearMem = document.getElementById('btn_clear_loads_membrane');
@@ -3459,6 +3463,40 @@
         worker.postMessage({ action: 'init' });
     }
 
+    function getExecuteButtonLabel() {
+        var matType = document.getElementById('mat_type')?.value || 'membrane';
+        if (matType === 'cables') {
+            var mode = document.getElementById('cable_analysis_mode')?.value || 'nonlinear';
+            return mode === 'fdm' ? 'Execute Cable Form-Finding' : 'Execute Cable Analysis';
+        }
+        return 'Execute Form Finding';
+    }
+
+    function getExecuteBusyLabel() {
+        var matType = document.getElementById('mat_type')?.value || 'membrane';
+        if (matType === 'cables') {
+            var mode = document.getElementById('cable_analysis_mode')?.value || 'nonlinear';
+            return mode === 'fdm' ? 'Finding Cable Form…' : 'Analysing Cable…';
+        }
+        return 'Executing Form Finding…';
+    }
+
+    function updateExecuteButtonLabel() {
+        var btn = document.getElementById('btn-exec');
+        if (btn && btn.dataset.busy !== 'true') btn.innerText = getExecuteButtonLabel();
+    }
+
+    function updateCableAnalysisUI() {
+        var mode = document.getElementById('cable_analysis_mode')?.value || 'nonlinear';
+        var help = document.getElementById('cable_analysis_help');
+        if (help) {
+            help.innerHTML = mode === 'fdm'
+                ? '<b>Force Density Method (FDM):</b> solves a linear nodal-equilibrium system using a prescribed force density, q = P₀/Lref, for each cable segment. The resulting geometry is a form-finding solution; E is not used, and A affects only self-weight when enabled. Elastic cable extension is not calculated. Axial force is recovered from q multiplied by the deformed segment length. Use FDM to explore a prestressed equilibrium shape, not to predict the elastic load–extension response.'
+                : '<b>Nonlinear elastic:</b> solves the deformed cable geometry iteratively using axial stiffness (E·A). The solver updates cable directions and lengths; segment tension changes with elastic extension, and slack segments carry no compression. The entered initial prestress defines the starting stress state. Use this formulation to assess load response, sag, elongation, cable tension and support reactions.';
+        }
+        updateExecuteButtonLabel();
+    }
+
     function handleWorkerMessage(e) {
         var data = e.data;
         var status = document.getElementById('status');
@@ -3472,10 +3510,12 @@
             engineReady = true;
             status.innerText = "Wasm Engine Ready. Define problem parameters.";
             btnExec.disabled = false;
-            btnExec.innerText = "Execute Form Finding";
+            btnExec.dataset.busy = 'false';
+            btnExec.innerText = getExecuteButtonLabel();
         } else if (data.status === 'completed') {
             btnExec.disabled = false;
-            btnExec.innerText = "Execute Form Finding";
+            btnExec.dataset.busy = 'false';
+            btnExec.innerText = getExecuteButtonLabel();
             btnStop.style.display = 'none';
             actionsGroup.style.display = 'flex';
 
@@ -3563,7 +3603,8 @@
             displayReactions(data.data.reactions || []);
         } else if (data.status === 'error') {
             btnExec.disabled = false;
-            btnExec.innerText = "Execute Form Finding";
+            btnExec.dataset.busy = 'false';
+            btnExec.innerText = getExecuteButtonLabel();
             btnStop.style.display = 'none';
             status.innerText = "Solver Error: " + data.message;
         }
@@ -3575,7 +3616,10 @@
         document.getElementById('status').innerText =
             "Dispatching FE solver to Wasm worker...";
 
-        document.getElementById('btn-exec').disabled = true;
+        var executeButton = document.getElementById('btn-exec');
+        executeButton.disabled = true;
+        executeButton.dataset.busy = 'true';
+        executeButton.innerText = getExecuteBusyLabel();
         document.getElementById('btn-stop').style.display = 'block';
         document.getElementById('results-actions-group').style.display = 'none';
 
@@ -3662,6 +3706,8 @@
 
             if (payload.perimeter_supports.length < 3) {
                 document.getElementById('btn-exec').disabled = false;
+                document.getElementById('btn-exec').dataset.busy = 'false';
+                document.getElementById('btn-exec').innerText = getExecuteButtonLabel();
                 document.getElementById('btn-stop').style.display = 'none';
                 document.getElementById('status').innerText =
                     "Polygon mode requires at least 3 ordered perimeter support points (entered clockwise or anti-clockwise).";
@@ -3675,6 +3721,7 @@
     function stopOptimisation() {
         document.getElementById('btn-stop').style.display = 'none';
         document.getElementById('btn-exec').disabled = true;
+        document.getElementById('btn-exec').dataset.busy = 'false';
 
         engineReady = false;
         if (worker) worker.terminate();
